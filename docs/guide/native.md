@@ -49,3 +49,19 @@ Unsigned apps trigger SmartScreen on Windows and Gatekeeper on macOS. electron-b
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | macOS notarization |
 
 Never commit certificates or passwords. In CI, store them as secrets. Without them, the build is unsigned and still works.
+
+## DevTools (F12)
+
+| `DEVTOOLS` | Dev (`npm run dev --desktop`) | Production / installed app |
+|---|---|---|
+| not set | open automatically | disabled: F12 and Ctrl+Shift+I do nothing |
+| `false` | not opened automatically (F12 still works) | disabled |
+| `true` | open automatically | allowed and opened, to debug a build |
+
+In dev, `main/main.js` reads it from a `.env` file at the project root (copy `.env.example`):
+
+```bash
+DEVTOOLS=false
+```
+
+For a production build, set it as a real environment variable: `DEVTOOLS=true npm run start --desktop`.

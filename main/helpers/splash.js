@@ -4,7 +4,7 @@ import { routeURL } from './routes.js'
 
 // A small, frameless, always-on-top window that renders the /splash route.
 // It is NOT state-persisted (unlike createWindow) - it always opens centered.
-export const createSplash = () => {
+export const createSplash = ({ devTools = true } = {}) => {
   const splash = new BrowserWindow({
     width: 420,
     height: 300,
@@ -21,6 +21,7 @@ export const createSplash = () => {
       preload: path.join(import.meta.dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools,
     },
   })
 

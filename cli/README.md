@@ -171,6 +171,8 @@ Full guide: [Desktop download popup](https://aamshaegar.github.io/NextronJS-app-
 | `npm run start` | Production static build served in the browser |
 | `npm run build` | Production build plus installers in `dist/` |
 
+DevTools open automatically only in dev. Put `DEVTOOLS=false` in a `.env` file at the project root to keep them closed (see `.env.example`). They are disabled in the installed app unless `DEVTOOLS=true`.
+
 `PORT=4000 npm run dev` changes the port, and `BROWSER=none npm run dev` doesn't open the browser.
 
 With pnpm, yarn or bun, use `pnpm dev --desktop` and so on.
@@ -245,6 +247,7 @@ The main process is plain Node.js, so it can read files, use databases, call API
 | What | Where |
 |---|---|
 | Window size, startup steps, IPC handlers | `main/main.js` |
+| DevTools on/off | `DEVTOOLS` in `.env` (root) |
 | Splash screen look and text | `renderer/public/splash.html` |
 | Splash progress steps | `splash.progress(…)` calls in `main/main.js` |
 | App menu | `main/helpers/menu.js` |

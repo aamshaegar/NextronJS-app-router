@@ -3,7 +3,7 @@
 | Command | What it does | URL / window |
 |---|---|---|
 | `npm run dev` | Next.js dev server only, with hot reload, opened in your browser | http://localhost:3000 |
-| `npm run dev --desktop` | Desktop app in dev mode (`nextron`): Electron + Next dev server, DevTools open | Electron window |
+| `npm run dev --desktop` | Desktop app in dev mode (`nextron`): Electron + Next dev server, DevTools open (`DEVTOOLS=false` to keep them closed) | Electron window |
 | `npm run start` | Builds the static export and serves it as production, opened in your browser | http://localhost:3000 |
 | `npm run start --desktop` | Builds `app/` (no installers) and runs Electron in production mode | Electron window |
 | `npm run build` | Full build plus installers (AppImage + .deb on Linux) | `dist/` |

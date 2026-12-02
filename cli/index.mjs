@@ -242,6 +242,7 @@ win:
 `,
 )
 copy('scripts/run.mjs', 'scripts/electron-run.mjs')
+copy('.env.example') // main-process settings (DEVTOOLS…); the user's own moved to renderer/
 
 // TypeScript: declare window.ipc
 if (exists(R('tsconfig.json'))) {
@@ -287,11 +288,13 @@ if (exists(R(compFile.replace(/^renderer\//, '')))) {
     const layoutRel = `${layoutDir}/${layoutName}`
     const src = fs.readFileSync(R(layoutRel), 'utf8')
     const imp = `import { DesktopDownload } from '${importFrom(layoutDir)}'`
-    if (src.split('</body>').length === 2 && /^import .*$/m.test(src)) {
+    if (src.split('</body>').length === 2) {
       plan(`add <DesktopDownload /> to renderer/${layoutRel}`, () => {
         const lines = src.split('\n')
         let last = -1
         lines.forEach((l, i) => /^import\b/.test(l) && (last = i))
+        // no imports: go after a leading 'use client' / 'use strict' directive, if any
+        if (last === -1 && /^\s*['"]use [a-z]+['"];?\s*$/.test(lines[0])) last = 0
         // skip to the end of a multi-line import
         while (last >= 0 && last < lines.length - 1 && !/['"];?\s*$/.test(lines[last])) last++
         lines.splice(last + 1, 0, imp)
@@ -302,15 +305,14 @@ if (exists(R(compFile.replace(/^renderer\//, '')))) {
       })
     } else popupManual.push(`renderer/${layoutRel}`, imp)
   } else popupManual.push('your root layout', `import { DesktopDownload } from '<path to>/components/desktop-download'`)
-  write(
-    'renderer/.env.example',
-    `# Copy to renderer/.env.local (or set on your web host) to show the
+  const hadEnvExample = exists(R('.env.example')) // the user's own: moved to renderer/, so append
+  plan(`${hadEnvExample ? 'append to' : 'write'} renderer/.env.example`, () => fs.appendFileSync(R('renderer', '.env.example'),
+    `${hadEnvExample ? '\n' : ''}# Copy to renderer/.env.local (or set on your web host) to show the
 # "Get the desktop app" popup on the WEBSITE build. Hidden inside the desktop app.
 NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
 # Where electron-builder publishes the installers (the publish block in electron-builder.yml).
 NEXT_PUBLIC_DESKTOP_RELEASES=https://github.com/<owner>/<repo>/releases
-`,
-  )
+`))
 }
 
 // .gitignore

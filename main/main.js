@@ -17,7 +17,17 @@ if (isProd) {
   serve({ directory: 'app' })
 } else {
   app.setPath('userData', `${app.getPath('userData')} (development)`)
+  // Dev only: read settings such as DEVTOOLS from the .env file at the project root.
+  try {
+    process.loadEnvFile()
+  } catch {}
 }
+
+// DevTools (the F12 panel). DEVTOOLS unset: open in dev, disabled in production.
+// DEVTOOLS=false: don't open them automatically. DEVTOOLS=true: also allow them in production.
+const DEVTOOLS = process.env.DEVTOOLS
+const devToolsAllowed = !isProd || DEVTOOLS === 'true'
+const devToolsOpen = DEVTOOLS ? DEVTOOLS === 'true' : !isProd
 
 let mainWindow = null
 const getMainWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
@@ -29,6 +39,7 @@ const createMainWindow = (options = {}) => {
     ...options,
     webPreferences: {
       preload: path.join(import.meta.dirname, 'preload.js'),
+      devTools: devToolsAllowed,
     },
   })
   mainWindow.on('closed', () => (mainWindow = null))
@@ -42,7 +53,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const startedAt = Date.now()
 
   // 1. Splash first - it is tiny and appears almost instantly.
-  const splash = createSplash()
+  const splash = createSplash({ devTools: devToolsAllowed })
   splash.progress(10, 'Starting…')
 
   // 2. Main window is created hidden and loads in the background.
@@ -66,7 +77,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
   mainWindow.show()
   if (!splash.window.isDestroyed()) splash.window.close()
-  if (!isProd) mainWindow.webContents.openDevTools()
+  if (devToolsOpen) mainWindow.webContents.openDevTools()
 
   initUpdater(getMainWindow)
 })()
