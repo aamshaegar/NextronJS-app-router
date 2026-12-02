@@ -17,6 +17,14 @@ It includes:
 - 🎯 **`useEffectEvent`** for effects without stale closures
 - 🔌 **A `useIpc()` hook** for type-free, safe IPC through `contextBridge`
 
+### Already have a Next.js app?
+
+```bash
+npx next-to-nextron ./my-next-app
+```
+
+This moves your app into `renderer/`, adds the Electron main process, splash screen and build config, and installs the packages. See [cli/README.md](cli/README.md) or the [guide](https://aamshaegar.github.io/NextronJS-app-router/guide/convert).
+
 ---
 
 ## Table of contents

@@ -1,0 +1,29 @@
+{
+  "name": "next-to-nextron",
+  "version": "0.1.0",
+  "description": "Turn an existing Next.js app into an Electron desktop app (nextron, App Router, splash screen, tray, auto-updates)",
+  "type": "module",
+  "bin": {
+    "next-to-nextron": "index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "splash.html",
+    "template"
+  ],
+  "scripts": {
+    "prepack": "node sync-template.mjs"
+  },
+  "engines": {
+    "node": ">=20.11"
+  },
+  "keywords": ["nextjs", "next", "electron", "nextron", "desktop", "app-router", "cli"],
+  "author": "aamshaegar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aamshaegar/NextronJS-app-router.git",
+    "directory": "cli"
+  },
+  "homepage": "https://aamshaegar.github.io/NextronJS-app-router/guide/convert"
+}

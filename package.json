@@ -14,7 +14,8 @@
     "postinstall": "electron-builder install-app-deps",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs"
+    "docs:preview": "vitepress preview docs",
+    "convert": "node cli/index.mjs"
   },
   "dependencies": {
     "electron-serve": "^3.0.0",

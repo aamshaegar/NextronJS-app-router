@@ -1,0 +1,340 @@
+#!/usr/bin/env node
+/**
+ * Turns an existing Next.js app into a Nextron (Electron + Next.js) desktop app
+ * with the same setup as this template.
+ *
+ *   npx next-to-nextron <path-to-next-app> [--dry-run] [--force] [--skip-install]
+ *   npm run convert -- <path-to-next-app> …      (from a clone of this repo)
+ *
+ * What it does, in the target folder:
+ *   1. Moves the Next.js project (app/, src/, public/, configs…) into renderer/
+ *   2. Wraps next.config so it does a static export into ../app (required by Electron)
+ *   3. Copies main/ (window, splash, menu, tray, updater, IPC preload) from this template
+ *   4. Adds the splash screen (renderer/public/splash.html), electron-builder.yml, the run script
+ *   5. Updates package.json (scripts, main, Electron packages) and installs them
+ *
+ * Commit or back up the target first: files are moved, not copied.
+ */
+import { execSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// Published package: template files are bundled in ./template (see sync-template.mjs).
+// Inside the repo: use the repo itself.
+const BUNDLED = path.join(import.meta.dirname, 'template')
+const TEMPLATE = fs.existsSync(BUNDLED) ? BUNDLED : path.resolve(import.meta.dirname, '..')
+const args = process.argv.slice(2)
+const flags = new Set(args.filter((a) => a.startsWith('--')))
+const target = args.find((a) => !a.startsWith('--'))
+const DRY = flags.has('--dry-run')
+const FORCE = flags.has('--force')
+const SKIP_INSTALL = flags.has('--skip-install')
+
+const log = (m) => console.log(`\x1b[36m[convert]\x1b[0m ${m}`)
+const warn = (m) => console.log(`\x1b[33m[convert] warning:\x1b[0m ${m}`)
+const fail = (m) => {
+  console.error(`\x1b[31m[convert]\x1b[0m ${m}`)
+  process.exit(1)
+}
+
+if (!target || flags.has('--help')) {
+  console.log(`Usage: npx next-to-nextron <path-to-next-app> [--dry-run] [--force] [--skip-install]
+
+  --dry-run       show what would change, change nothing
+  --force         run even if the target has uncommitted git changes
+  --skip-install  don't run the package manager install at the end`)
+  process.exit(target ? 0 : 1)
+}
+
+const ROOT = path.resolve(target)
+const R = (...p) => path.join(ROOT, ...p)
+const exists = (p) => fs.existsSync(p)
+
+// ---------------------------------------------------------------- checks
+if (!exists(R('package.json'))) fail(`No package.json in ${ROOT}`)
+if (ROOT === path.resolve(import.meta.dirname, '..') || ROOT === TEMPLATE) fail('That is this template itself. Point it at another Next.js app.')
+const pkg = JSON.parse(fs.readFileSync(R('package.json'), 'utf8'))
+const allDeps = { ...pkg.dependencies, ...pkg.devDependencies }
+if (!allDeps.next) fail('"next" is not in package.json: this does not look like a Next.js app.')
+for (const dir of ['renderer', 'main']) {
+  if (exists(R(dir))) fail(`${dir}/ already exists in the target. Is it already converted?`)
+}
+const hasAppDir = exists(R('app')) || exists(R('src', 'app'))
+const hasPagesDir = exists(R('pages')) || exists(R('src', 'pages'))
+if (!hasAppDir && !hasPagesDir) fail('No app/, src/app/, pages/ or src/pages/ found.')
+const nextMajor = parseInt(String(allDeps.next).replace(/^[^\d]*/, ''), 10)
+if (nextMajor && nextMajor < 13) warn(`next ${allDeps.next} is old; nextron needs Next.js 13 or later.`)
+
+if (exists(R('.git')) && !FORCE && !DRY) {
+  const dirty = execSync('git status --porcelain', { cwd: ROOT }).toString().trim()
+  if (dirty) fail('The target has uncommitted changes. Commit them first (or pass --force).')
+}
+if (!exists(R('.git')) && !FORCE && !DRY) {
+  fail('The target is not a git repository, so the changes could not be undone. Back it up and pass --force.')
+}
+
+// ---------------------------------------------------------------- helpers
+const actions = []
+const plan = (desc, fn) => actions.push({ desc, fn })
+const write = (rel, content) =>
+  plan(`write ${rel}`, () => {
+    fs.mkdirSync(path.dirname(R(rel)), { recursive: true })
+    fs.writeFileSync(R(rel), content)
+  })
+const copy = (fromRel, toRel = fromRel) =>
+  plan(`copy ${toRel} (from template)`, () => {
+    fs.mkdirSync(path.dirname(R(toRel)), { recursive: true })
+    fs.cpSync(path.join(TEMPLATE, fromRel), R(toRel), { recursive: true })
+  })
+
+// ---------------------------------------------------------------- 1. move the Next app into renderer/
+// Everything stays at the root except what belongs to the Next.js project.
+// Moving the whole project keeps relative imports and tsconfig path aliases working.
+const KEEP_AT_ROOT = new Set([
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb',
+  'node_modules', '.git', '.gitignore', '.gitattributes', '.github', '.vscode', '.idea', '.husky', '.changeset',
+  '.devcontainer', '.claude', 'CLAUDE.md', 'AGENTS.md', '.npmrc', '.nvmrc', '.node-version', '.yarnrc.yml', '.yarn',
+  '.editorconfig', 'docs', 'scripts', '.next', 'out', 'Dockerfile', '.dockerignore', 'vercel.json',
+])
+const keepByPattern = (name) =>
+  /^(README|LICENSE|LICENCE|CHANGELOG|CONTRIBUTING|NOTICE)/i.test(name) ||
+  /^(eslint\.config\.|\.eslintrc|\.eslintignore|\.prettierrc|prettier\.config\.|\.prettierignore)/.test(name)
+
+const toMove = fs.readdirSync(ROOT).filter((n) => !KEEP_AT_ROOT.has(n) && !keepByPattern(n))
+plan(`create renderer/`, () => fs.mkdirSync(R('renderer')))
+for (const name of toMove) plan(`move ${name} → renderer/${name}`, () => fs.renameSync(R(name), R('renderer', name)))
+
+// ---------------------------------------------------------------- 2. next.config wrapper
+const CONFIG_NAMES = ['next.config.ts', 'next.config.mts', 'next.config.mjs', 'next.config.js', 'next.config.cjs']
+const userConfig = CONFIG_NAMES.find((n) => toMove.includes(n))
+const isTsConfig = userConfig && /\.m?ts$/.test(userConfig)
+const wrapperName = isTsConfig ? 'next.config.ts' : 'next.config.mjs'
+const renamedConfig = userConfig && userConfig.replace('next.config.', 'next.config.original.')
+
+const electronOptions = `  // Electron loads static files, so Next must do a static export (required by nextron).
+  output: 'export',
+  // nextron expects the production build in <project>/app.
+  distDir: process.env.NODE_ENV === 'production' ? '../app' : '.next',
+  trailingSlash: true,`
+
+if (userConfig) {
+  plan(`rename renderer/${userConfig} → renderer/${renamedConfig}`, () =>
+    fs.renameSync(R('renderer', userConfig), R('renderer', renamedConfig)),
+  )
+  const importPath = `./${renamedConfig.replace(/\.m?ts$/, '')}`
+  write(
+    `renderer/${wrapperName}`,
+    `// Added by the nextron converter. Your own settings are in ${renamedConfig}:
+// edit them there. This file adds the options Electron needs on top.
+import userConfig from '${isTsConfig ? importPath : `./${renamedConfig}`}'
+
+if (typeof userConfig === 'function') {
+  throw new Error(
+    'next.config exports a function. Make ${renamedConfig} export a plain object, ' +
+      'or merge the Electron options from ${wrapperName} into it by hand.',
+  )
+}
+
+export default {
+  ...userConfig,
+${electronOptions}
+  images: { ...userConfig.images, unoptimized: true }, // no image server inside Electron
+}
+`,
+  )
+} else {
+  write(
+    'renderer/next.config.mjs',
+    `/** @type {import('next').NextConfig} */
+export default {
+${electronOptions}
+  images: { unoptimized: true }, // no image server inside Electron
+}
+`,
+  )
+}
+
+// ---------------------------------------------------------------- 3. main process
+const isModule = pkg.type === 'module'
+const mainFiles = ['main.js', 'preload.js', ...fs.readdirSync(path.join(TEMPLATE, 'main', 'helpers')).map((f) => `helpers/${f}`)]
+for (const f of mainFiles) {
+  let src = fs.readFileSync(path.join(TEMPLATE, 'main', f), 'utf8')
+  // The splash is a plain HTML file in public/, so it works with any root layout.
+  src = src.replace("routeURL('/splash')", "routeURL('/splash.html')")
+  // In a CommonJS package nextron bundles main as UMD, where import.meta is not available.
+  if (!isModule) src = src.replaceAll('import.meta.dirname', '__dirname')
+  if (f === 'helpers/menu.js') {
+    src = src.replace(/\s*\{\s*label: 'Learn more',[\s\S]*?\},\n/, '\n')
+    src = src.replace("import { app, Menu, shell } from 'electron'", "import { app, Menu } from 'electron'")
+  }
+  write(`main/${f}`, src)
+}
+
+// ---------------------------------------------------------------- 4. splash, icons, builder config, run script
+const productName = pkg.productName || titleCase(pkg.name || path.basename(ROOT))
+write(
+  'renderer/public/splash.html',
+  fs.readFileSync(path.join(import.meta.dirname, 'splash.html'), 'utf8').replace('__APP_NAME__', JSON.stringify(productName)),
+)
+if (!exists(R('public', 'tray.png'))) copy('renderer/public/tray.png', 'renderer/public/tray.png')
+if (!exists(R('resources'))) copy('resources')
+
+const appId = `com.example.${String(pkg.name || 'app').replace(/[^a-z0-9]/gi, '').toLowerCase()}`
+write(
+  'electron-builder.yml',
+  `appId: ${appId}
+productName: ${productName}
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - from: .
+    filter:
+      - package.json
+      - app
+# Uncomment to publish releases (and get auto-updates) through GitHub Releases:
+# publish:
+#   provider: github
+#   owner: <your-github-user>
+#   repo: <your-repo>
+linux:
+  icon: resources/icon.png
+  syncDesktopName: true
+# Signing reads CSC_LINK / CSC_KEY_PASSWORD (and APPLE_* for notarization) from the environment.
+mac:
+  icon: resources/icon.icns
+  hardenedRuntime: true
+win:
+  icon: resources/icon.ico
+`,
+)
+copy('scripts/run.mjs', 'scripts/electron-run.mjs')
+
+// TypeScript: declare window.ipc
+if (exists(R('tsconfig.json'))) {
+  write(
+    'renderer/electron-ipc.d.ts',
+    `// Added by the nextron converter: the API exposed by main/preload.js.
+// It only exists inside Electron, so check \`if (window.ipc)\` before using it.
+interface Window {
+  ipc?: {
+    send(channel: string, value?: unknown): void
+    invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T>
+    on(channel: string, callback: (...args: any[]) => void): () => void
+  }
+}
+`,
+  )
+}
+
+// .gitignore
+const ignoreLines = ['/app/', '/dist/', 'renderer/.next/', 'renderer/out/']
+plan('update .gitignore', () => {
+  const file = R('.gitignore')
+  const current = exists(file) ? fs.readFileSync(file, 'utf8') : ''
+  const missing = ignoreLines.filter((l) => !current.split(/\r?\n/).includes(l))
+  if (missing.length) fs.writeFileSync(file, `${current.trimEnd()}\n\n# Electron (nextron)\n${missing.join('\n')}\n`)
+})
+
+// ---------------------------------------------------------------- 5. package.json
+const tpl = JSON.parse(fs.readFileSync(path.join(TEMPLATE, 'package.json'), 'utf8'))
+const tv = (name) => tpl.dependencies?.[name] || tpl.devDependencies?.[name]
+plan('update package.json', () => {
+  const p = JSON.parse(fs.readFileSync(R('package.json'), 'utf8'))
+  p.main = 'app/main.js'
+  if (p.name) p.desktopName = `${p.name}.desktop`
+  p.productName ??= productName
+  p.scripts ??= {}
+  // Keep the old web scripts under web:*, pointed at renderer/.
+  for (const s of ['dev', 'build', 'start']) {
+    if (p.scripts[s] && !p.scripts[`web:${s}`]) p.scripts[`web:${s}`] = p.scripts[s].replace(/\bnext (dev|build|start)\b/, 'next $1 renderer')
+  }
+  if (p.scripts.lint) p.scripts.lint = p.scripts.lint.replace(/\bnext lint\b/, 'next lint renderer')
+  Object.assign(p.scripts, {
+    dev: 'node scripts/electron-run.mjs dev',
+    build: 'node scripts/electron-run.mjs build',
+    start: 'node scripts/electron-run.mjs start',
+    postinstall: p.scripts.postinstall
+      ? `${p.scripts.postinstall} && electron-builder install-app-deps`
+      : 'electron-builder install-app-deps',
+  })
+  // Everything already in "dependencies" is bundled into the static export, so it moves to
+  // devDependencies: electron-builder would otherwise pack all of it (next, react…) into the app.
+  p.devDependencies = { ...p.devDependencies, ...p.dependencies }
+  p.dependencies = {}
+  for (const d of ['electron-serve', 'electron-store', 'electron-updater']) p.dependencies[d] = tv(d)
+  for (const d of ['electron', 'electron-builder', 'nextron', 'serve']) p.devDependencies[d] ??= tv(d)
+  p.devDependencies = sortKeys(p.devDependencies)
+  fs.writeFileSync(R('package.json'), `${JSON.stringify(p, null, 2)}\n`)
+})
+
+// ---------------------------------------------------------------- static export check (warnings only)
+const findings = scanForServerFeatures()
+
+// ---------------------------------------------------------------- run
+log(`${DRY ? 'Dry run for' : 'Converting'} ${ROOT}`)
+for (const a of actions) {
+  console.log(`  • ${a.desc}`)
+  if (!DRY) a.fn()
+}
+for (const f of findings) warn(f)
+
+if (DRY) {
+  log('Dry run: nothing was changed.')
+  process.exit(0)
+}
+
+const pm = exists(R('pnpm-lock.yaml')) ? 'pnpm' : exists(R('yarn.lock')) ? 'yarn' : exists(R('bun.lock')) || exists(R('bun.lockb')) ? 'bun' : 'npm'
+if (!SKIP_INSTALL) {
+  log(`Installing packages with ${pm}…`)
+  const r = spawnSync(pm, ['install'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' })
+  if (r.status !== 0) warn(`"${pm} install" failed. Fix the error above, then run it again in ${ROOT}.`)
+}
+if (pm === 'pnpm') warn('pnpm: allow the electron build scripts (pnpm approve-builds) and consider node-linker=hoisted in .npmrc.')
+
+const npmRun = pm === 'npm' ? 'npm run' : pm
+log(`Done. In ${ROOT}:
+    ${npmRun} dev --desktop     desktop app with hot reload
+    ${npmRun} dev               the web app in your browser
+    ${npmRun} build             installers in dist/
+  Main process: main/main.js · Splash: renderer/public/splash.html · Icons: resources/`)
+
+// ---------------------------------------------------------------- utils
+function titleCase(s) {
+  return String(s).replace(/^@[^/]+\//, '').split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+}
+function sortKeys(o) {
+  return Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
+}
+
+// Static export can't run server code. List what will break so the user can fix it.
+function scanForServerFeatures() {
+  const out = []
+  const files = []
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (['node_modules', '.next', '.git', 'out'].includes(e.name)) continue
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.(m?[jt]sx?)$/.test(e.name)) files.push(p)
+    }
+  }
+  for (const name of toMove) {
+    const p = R(name)
+    if (fs.statSync(p).isDirectory()) walk(p)
+    else if (/\.(m?[jt]sx?)$/.test(name)) files.push(p)
+  }
+  const rel = (p) => path.relative(ROOT, p)
+  const hit = (msg, list) => list.length && out.push(`${msg}:\n      ${list.slice(0, 8).map(rel).join('\n      ')}${list.length > 8 ? '\n      …' : ''}`)
+
+  hit('API route handlers (route.ts) only work with static GET responses in a static export', files.filter((f) => /[/\\]route\.m?[jt]sx?$/.test(f)))
+  hit('pages/api routes do not exist in a static export', files.filter((f) => /[/\\]pages[/\\]api[/\\]/.test(f)))
+  hit('middleware / proxy does not run in a static export', files.filter((f) => /^(src[/\\])?(middleware|proxy)\.m?[jt]s$/.test(rel(f))))
+  const read = (f) => fs.readFileSync(f, 'utf8')
+  hit('Server Actions ("use server") need a server: move that logic to the main process over IPC', files.filter((f) => /['"]use server['"]/.test(read(f))))
+  hit('cookies()/headers() from next/headers need a server', files.filter((f) => /from ['"]next\/headers['"]/.test(read(f))))
+  hit('getServerSideProps needs a server', files.filter((f) => /getServerSideProps/.test(read(f))))
+  const dynamic = files.filter((f) => /[/\\]\[[^/\\]+\][/\\]page\.m?[jt]sx?$/.test(f) && !/generateStaticParams/.test(read(f)))
+  hit('Dynamic routes need generateStaticParams() in a static export', dynamic)
+  return out
+}

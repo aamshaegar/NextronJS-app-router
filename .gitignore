@@ -8,3 +8,4 @@ renderer/out/
 .env*
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+cli/template/

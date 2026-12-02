@@ -1,0 +1,37 @@
+# Converting an existing Next.js app
+
+`next-to-nextron` turns a Next.js app you already have into a desktop app with this template's setup.
+
+```bash
+cd my-next-app
+git commit -am "before electron"   # files are moved, so commit first
+npx next-to-nextron . --dry-run    # see the plan
+npx next-to-nextron .
+npm run dev --desktop
+```
+
+From a clone of this repo you can also run `npm run convert -- ../my-next-app`.
+
+## What it does
+
+1. Moves the Next.js project (`app/`, `src/`, `public/`, `next.config.*`, `tsconfig.json`, other folders) into `renderer/`. README, lockfiles, lint configs, `.github/`, `docs/` and `scripts/` stay at the root.
+2. Renames your `next.config` to `next.config.original.*` and adds a wrapper that turns on the static export into `../app`. Keep editing your settings in the original file. A config that exports a function has to be merged by hand.
+3. Copies `main/` from this template. The splash is `renderer/public/splash.html`, a plain HTML page, so it works with any root layout.
+4. Adds `electron-builder.yml` (the `publish` block is commented out), `resources/` icons, `scripts/electron-run.mjs` and, in TypeScript projects, `renderer/electron-ipc.d.ts` with the `window.ipc` types.
+5. Updates `package.json`: the desktop `dev`/`build`/`start` scripts, keeping the old ones as `web:*`. It moves `dependencies` to `devDependencies`, so electron-builder doesn't pack Next and React into the app, adds the Electron packages, and runs the install with your package manager.
+
+## Things to fix by hand
+
+Static export has no server. The tool warns about Server Actions, `next/headers`, middleware/proxy, API routes, `getServerSideProps` and dynamic routes without `generateStaticParams()`. Move server work to the main process ([IPC](./ipc.md)).
+
+## Publishing the tool (maintainers)
+
+The package lives in `cli/`. Before packing, `prepack` copies `main/`, `resources/`, the tray icon, `scripts/run.mjs` and `package.json` into `cli/template/`, so changes to the template ship with the next version.
+
+```bash
+npm login                      # once
+cd cli
+npm version patch              # or minor / major
+npm pack --dry-run             # check the file list
+npm publish
+```
