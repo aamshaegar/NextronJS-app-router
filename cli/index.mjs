@@ -20,10 +20,11 @@ import { execSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// Inside the repo: use the repo itself (always current).
 // Published package: template files are bundled in ./template (see sync-template.mjs).
-// Inside the repo: use the repo itself.
 const BUNDLED = path.join(import.meta.dirname, 'template')
-const TEMPLATE = fs.existsSync(BUNDLED) ? BUNDLED : path.resolve(import.meta.dirname, '..')
+const REPO = path.resolve(import.meta.dirname, '..')
+const TEMPLATE = fs.existsSync(path.join(REPO, 'main', 'main.js')) ? REPO : BUNDLED
 const args = process.argv.slice(2)
 const flags = new Set(args.filter((a) => a.startsWith('--')))
 const target = args.find((a) => !a.startsWith('--'))
@@ -73,7 +74,7 @@ const exists = (p) => fs.existsSync(p)
 
 // ---------------------------------------------------------------- checks
 if (!exists(R('package.json'))) fail(`No package.json in ${ROOT}`)
-if (ROOT === path.resolve(import.meta.dirname, '..') || ROOT === TEMPLATE) fail('That is this template itself. Point it at another Next.js app.')
+if (ROOT === REPO || ROOT === TEMPLATE) fail('That is this template itself. Point it at another Next.js app.')
 const pkg = JSON.parse(fs.readFileSync(R('package.json'), 'utf8'))
 const allDeps = { ...pkg.dependencies, ...pkg.devDependencies }
 if (!allDeps.next) fail('"next" is not in package.json: this does not look like a Next.js app.')
@@ -203,6 +204,7 @@ write(
 if (!exists(R('public', 'tray.png'))) copy('renderer/public/tray.png', 'renderer/public/tray.png')
 if (!exists(R('resources'))) copy('resources')
 
+const maintainer = (typeof pkg.author === 'string' ? pkg.author.replace(/\s*[<(].*$/, '') : pkg.author?.name) || productName
 const appId = `com.example.${String(pkg.name || 'app').replace(/[^a-z0-9]/gi, '').toLowerCase()}`
 write(
   'electron-builder.yml',
@@ -221,15 +223,22 @@ files:
 #   provider: github
 #   owner: <your-github-user>
 #   repo: <your-repo>
+# Installer names have no version, so the website's download popup can link to
+# <releases>/latest/download/<file> (see the DesktopDownload component).
 linux:
   icon: resources/icon.png
   syncDesktopName: true
+  target: [AppImage, deb]
+  artifactName: \${name}-linux.\${ext}
+  maintainer: ${JSON.stringify(maintainer)}
 # Signing reads CSC_LINK / CSC_KEY_PASSWORD (and APPLE_* for notarization) from the environment.
 mac:
   icon: resources/icon.icns
   hardenedRuntime: true
+  artifactName: \${name}-mac.\${ext}
 win:
   icon: resources/icon.ico
+  artifactName: \${name}-setup.\${ext}
 `,
 )
 copy('scripts/run.mjs', 'scripts/electron-run.mjs')
@@ -251,8 +260,61 @@ interface Window {
   )
 }
 
+// ---------------------------------------------------------------- download popup (website only)
+const isTs = exists(R('tsconfig.json'))
+const hasSrc = exists(R('src'))
+const compDir = hasSrc ? 'renderer/src/components' : 'renderer/components'
+const compFile = `${compDir}/desktop-download.${isTs ? 'tsx' : 'jsx'}`
+const filePrefix = String(pkg.name || 'app')
+const popupManual = []
+if (exists(R(compFile.replace(/^renderer\//, '')))) {
+  warn(`${compFile.replace(/^renderer\//, '')} already exists: the download popup was not added.`)
+} else {
+  write(
+    compFile,
+    fs.readFileSync(path.join(TEMPLATE, 'renderer/components/desktop-download.jsx'), 'utf8')
+      .replace("const FILE_PREFIX = 'nextjs-app-router-electron'", `const FILE_PREFIX = ${JSON.stringify(filePrefix)}`)
+      .replace(/renderer\/\.env\.local/g, 'renderer/.env.local'),
+  )
+  // Insert <DesktopDownload /> into the root layout, or explain how to.
+  const layoutDir = ['src/app', 'app'].find((d) => exists(R(d)))
+  const layoutName = layoutDir && ['layout.tsx', 'layout.jsx', 'layout.js', 'layout.ts'].find((n) => exists(R(layoutDir, n)))
+  const importFrom = (fromDir) => {
+    let rel = path.relative(R('renderer', fromDir), R(compDir.replace(/^renderer\//, 'renderer/'), 'desktop-download')).split(path.sep).join('/')
+    return rel.startsWith('.') ? rel : `./${rel}`
+  }
+  if (layoutName) {
+    const layoutRel = `${layoutDir}/${layoutName}`
+    const src = fs.readFileSync(R(layoutRel), 'utf8')
+    const imp = `import { DesktopDownload } from '${importFrom(layoutDir)}'`
+    if (src.split('</body>').length === 2 && /^import .*$/m.test(src)) {
+      plan(`add <DesktopDownload /> to renderer/${layoutRel}`, () => {
+        const lines = src.split('\n')
+        let last = -1
+        lines.forEach((l, i) => /^import\b/.test(l) && (last = i))
+        // skip to the end of a multi-line import
+        while (last >= 0 && last < lines.length - 1 && !/['"];?\s*$/.test(lines[last])) last++
+        lines.splice(last + 1, 0, imp)
+        const out = lines.join('\n').replace(/(\n?)([ \t]*)<\/body>/, (m, nl, indent) =>
+          nl ? `\n${indent}  <DesktopDownload />\n${indent}</body>` : `${indent}<DesktopDownload /></body>`,
+        )
+        fs.writeFileSync(R('renderer', layoutRel), out)
+      })
+    } else popupManual.push(`renderer/${layoutRel}`, imp)
+  } else popupManual.push('your root layout', `import { DesktopDownload } from '<path to>/components/desktop-download'`)
+  write(
+    'renderer/.env.example',
+    `# Copy to renderer/.env.local (or set on your web host) to show the
+# "Get the desktop app" popup on the WEBSITE build. Hidden inside the desktop app.
+NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
+# Where electron-builder publishes the installers (the publish block in electron-builder.yml).
+NEXT_PUBLIC_DESKTOP_RELEASES=https://github.com/<owner>/<repo>/releases
+`,
+  )
+}
+
 // .gitignore
-const ignoreLines = ['/app/', '/dist/', 'renderer/.next/', 'renderer/out/']
+const ignoreLines = ['/app/', '/dist/', 'renderer/.next/', 'renderer/out/', '!.env.example']
 plan('update .gitignore', () => {
   const file = R('.gitignore')
   const current = exists(file) ? fs.readFileSync(file, 'utf8') : ''
@@ -268,6 +330,18 @@ plan('update package.json', () => {
   p.main = 'app/main.js'
   if (p.name) p.desktopName = `${p.name}.desktop`
   p.productName ??= productName
+  p.description ??= productName
+  // The .deb installer needs a homepage.
+  if (!p.homepage) {
+    const repoUrl = typeof p.repository === 'string' ? p.repository : p.repository?.url
+    let remote = ''
+    try {
+      remote = execSync('git remote get-url origin', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    } catch {}
+    const url = (repoUrl || remote).replace(/^git\+/, '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '')
+    p.homepage = /^https?:\/\//.test(url) ? url : 'https://example.com'
+    if (p.homepage === 'https://example.com') warn('Set "homepage" in package.json: the .deb installer shows it.')
+  }
   p.scripts ??= {}
   // Keep the old web scripts under web:*, pointed at renderer/.
   for (const s of ['dev', 'build', 'start']) {
@@ -316,12 +390,19 @@ if (!SKIP_INSTALL) {
 }
 if (pm === 'pnpm') warn('pnpm: allow the electron build scripts (pnpm approve-builds) and consider node-linker=hoisted in .npmrc.')
 
+if (popupManual.length) {
+  warn(`Add the download popup to ${popupManual[0]} by hand:
+      ${popupManual[1]}
+      …and put <DesktopDownload /> just before </body>.`)
+}
+
 const npmRun = pm === 'npm' ? 'npm run' : pm
 log(`Done. In ${ROOT}:
     ${npmRun} dev --desktop     desktop app with hot reload
     ${npmRun} dev               the web app in your browser
     ${npmRun} build             installers in dist/
-  Main process: main/main.js · Splash: renderer/public/splash.html · Icons: resources/`)
+  Main process: main/main.js · Splash: renderer/public/splash.html · Icons: resources/
+  Download popup on the website: see renderer/.env.example`)
 
 // ---------------------------------------------------------------- utils
 function titleCase(s) {

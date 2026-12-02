@@ -6,7 +6,7 @@
 | `npm run dev --desktop` | Desktop app in dev mode (`nextron`): Electron + Next dev server, DevTools open | Electron window |
 | `npm run start` | Builds the static export and serves it as production, opened in your browser | http://localhost:3000 |
 | `npm run start --desktop` | Builds `app/` (no installers) and runs Electron in production mode | Electron window |
-| `npm run build` | Full build plus installers (AppImage/snap on Linux) | `dist/` |
+| `npm run build` | Full build plus installers (AppImage + .deb on Linux) | `dist/` |
 
 - All commands run through [`scripts/run.mjs`](https://github.com/aamshaegar/NextronJS-app-router/blob/main/scripts/run.mjs). npm passes `--desktop` to it as `npm_config_desktop=true`.
 - **Next.js telemetry is disabled.** `scripts/run.mjs` sets `NEXT_TELEMETRY_DISABLED=1` for every command, so no anonymous usage data is sent. If you run `next` directly, outside the npm scripts, also run `npx next telemetry disable` once to switch it off for your machine.

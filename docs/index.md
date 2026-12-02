@@ -41,6 +41,10 @@ features:
     title: Browser or desktop
     details: Run the same UI in the browser or as a desktop app, in dev or prod, with one command each.
     link: /reference/commands
+  - icon: ⬇️
+    title: Download popup
+    details: The website offers the desktop installer for the visitor's OS, from GitHub Releases. Turned on with an env variable.
+    link: /guide/desktop-download
   - icon: 📦
     title: Convert an existing app
     details: Already have a Next.js app? Run npx next-to-nextron to turn it into a desktop app.

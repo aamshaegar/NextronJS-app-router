@@ -29,7 +29,8 @@ cd my-app && npm run dev --desktop
 2. Renames your `next.config` to `next.config.original.*` and adds a wrapper that turns on the static export into `../app`. Keep editing your settings in the original file. A config that exports a function has to be merged by hand. `cacheComponents` and `partialPrefetching` are turned off, because they need a server.
 3. Copies `main/` from this template. The splash is `renderer/public/splash.html`, a plain HTML page, so it works with any root layout.
 4. Adds `electron-builder.yml` (the `publish` block is commented out), `resources/` icons, `scripts/electron-run.mjs` and, in TypeScript projects, `renderer/electron-ipc.d.ts` with the `window.ipc` types.
-5. Updates `package.json`: the desktop `dev`/`build`/`start` scripts, keeping the old ones as `web:*`. It moves `dependencies` to `devDependencies`, so electron-builder doesn't pack Next and React into the app, adds the Electron packages, and runs the install with your package manager.
+5. Adds the [desktop download popup](./desktop-download.md): a `DesktopDownload` component in `components/`, inserted before `</body>` in your root layout (or the tool tells you where to paste it), plus `renderer/.env.example`. It stays off until you set the env variables.
+6. Updates `package.json`: the desktop `dev`/`build`/`start` scripts, keeping the old ones as `web:*`. It moves `dependencies` to `devDependencies`, so electron-builder doesn't pack Next and React into the app, adds the Electron packages, adds a `homepage` (the `.deb` installer needs one), and runs the install with your package manager.
 
 ## Things to fix by hand
 

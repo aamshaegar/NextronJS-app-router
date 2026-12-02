@@ -9,3 +9,4 @@ renderer/out/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 cli/template/
+!.env.example

@@ -36,7 +36,7 @@ useIpc('updater:status', ({ status, info }) => console.log(status, info))
 window.ipc.send('updater:install')
 ```
 
-Updates work for AppImage, Windows (NSIS) and macOS (signed builds only), but not for snap, which updates through the Snap Store.
+Updates work for AppImage, .deb, Windows (NSIS) and macOS (signed builds only).
 
 ### Code signing
 

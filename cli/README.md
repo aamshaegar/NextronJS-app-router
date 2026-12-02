@@ -9,7 +9,8 @@ It uses [nextron](https://github.com/saltyshiomix/nextron) and the setup from [n
 - an **app menu** and a **tray icon**
 - **auto-updates** from GitHub Releases
 - safe **IPC** between your pages and Electron (`window.ipc`)
-- **installers** for Linux, macOS and Windows (electron-builder)
+- **installers** for Linux (AppImage + .deb), macOS and Windows (electron-builder)
+- a **"Get the desktop app" popup** for your website, off until you turn it on
 
 Your app keeps working in the browser too.
 
@@ -130,6 +131,7 @@ If your config turns on `cacheComponents` or `partialPrefetching` (new `create-n
 | `scripts.dev` / `build` / `start` | Desktop-aware versions (see below). Your old ones are kept as `web:dev`, `web:build`, `web:start` |
 | `scripts.postinstall` | `electron-builder install-app-deps` (added after yours, if any) |
 | `main` | `app/main.js` |
+| `homepage`, `description` | Added if missing (the `.deb` installer needs them) |
 | `dependencies` | Moved to `devDependencies`: they are bundled into the static export, and this stops electron-builder from packing Next and React into the app |
 | new `dependencies` | `electron-serve`, `electron-store`, `electron-updater` |
 | new `devDependencies` | `electron`, `electron-builder`, `nextron`, `serve` |
@@ -140,6 +142,24 @@ If your config turns on `cacheComponents` or `partialPrefetching` (new `create-n
 - TypeScript projects get `renderer/electron-ipc.d.ts` with the types for `window.ipc`
 
 ---
+
+## Desktop download popup
+
+Your **website** can offer the desktop app. The converter adds a `DesktopDownload` component, inserts it into your root layout, and adds `renderer/.env.example`. To turn it on, set these in `renderer/.env.local` or on your web host:
+
+```bash
+NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
+NEXT_PUBLIC_DESKTOP_RELEASES=https://github.com/<owner>/<repo>/releases
+```
+
+- It shows the right installer for Windows, macOS or Linux (`.deb` and AppImage).
+- It is hidden inside the desktop app, on phones, and once dismissed.
+- The installers come from **GitHub Releases**, never from `public/`. The file names have no version (`<name>-setup.exe`, `<name>-mac.dmg`, `<name>-linux.deb`, `<name>-linux.AppImage`), so `/releases/latest/download/<file>` always gets the newest.
+- Publish a release with `GH_TOKEN=<token> npx nextron build --publish always`, after uncommenting `publish` in `electron-builder.yml`.
+
+If the layout can't be edited safely, the tool prints the import and `<DesktopDownload />` line to add yourself.
+
+Full guide: [Desktop download popup](https://aamshaegar.github.io/NextronJS-app-router/guide/desktop-download)
 
 ## Commands after converting
 
@@ -273,6 +293,7 @@ npm install
 | Build error about `output: 'export'` | Check the warnings list above; one of those features is used |
 | Blank window in dev | Wait for `next dev` to finish compiling, then reload (Ctrl+R) |
 | pnpm: Electron doesn't start | Run `pnpm approve-builds` and add `node-linker=hoisted` to `.npmrc` |
+| Popup doesn't show | Check both env variables are set **at build time**, you're not in the desktop app, and clear `desktop-download-dismissed` from localStorage |
 | Images don't load | Use paths from `public/` (`/logo.png`); the image optimizer is off in Electron |
 
 ---

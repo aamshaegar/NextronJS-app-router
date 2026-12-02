@@ -8,7 +8,7 @@ npx nextron build --linux     # or --win / --mac
 The build runs three steps:
 1. `next build renderer` → static export in `app/`
 2. webpack bundles `main/` → `app/main.js`, `app/preload.js`
-3. `electron-builder` → installers in `dist/` (Linux: AppImage + snap)
+3. `electron-builder` → installers in `dist/` (Linux: AppImage + .deb)
 
 Configure the name, app ID, icons and targets in `electron-builder.yml`.
 

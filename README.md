@@ -17,6 +17,7 @@ It includes:
 - 🎞 **`<ViewTransition>`** for animated page changes
 - 🗂 **`<Activity>`** for hidden UI that keeps its state
 - 🎯 **`useEffectEvent`** for effects without stale closures
+- ⬇️ **A "Get the desktop app" popup** for the website, turned on with an env variable ([guide](https://aamshaegar.github.io/NextronJS-app-router/guide/desktop-download))
 - 🔌 **A `useIpc()` hook** for type-free, safe IPC through `contextBridge`
 
 ### Already have a Next.js app?
@@ -72,7 +73,7 @@ Requirements: Node.js 20 or later.
 | `npm run dev --desktop` | Desktop app in dev mode (`nextron`): Electron + Next dev server, DevTools open | Electron window |
 | `npm run start` | Builds the static export and serves it as production, opened in your browser | http://localhost:3000 |
 | `npm run start --desktop` | Builds `app/` (no installers) and runs Electron in production mode | Electron window |
-| `npm run build` | Full build plus installers (AppImage/snap on Linux) | `dist/` |
+| `npm run build` | Full build plus installers (AppImage + .deb on Linux) | `dist/` |
 | `npm run docs:dev` | Documentation site with live reload | http://localhost:5173/NextronJS-app-router/ |
 | `npm run docs:build` | Builds the documentation site | `docs/.vitepress/dist/` |
 
@@ -449,7 +450,7 @@ npx nextron build --linux     # or --win / --mac
 The build runs three steps:
 1. `next build renderer` → static export in `app/`
 2. webpack bundles `main/` → `app/main.js`, `app/preload.js`
-3. `electron-builder` → installers in `dist/` (Linux: AppImage + snap)
+3. `electron-builder` → installers in `dist/` (Linux: AppImage + .deb)
 
 Configure the name, app ID, icons and targets in `electron-builder.yml`.
 

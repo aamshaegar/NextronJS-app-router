@@ -40,6 +40,7 @@ export default defineConfig({
           { text: 'Menus, tray, updates and signing', link: '/guide/native' },
           { text: 'Styling, Tailwind and themes', link: '/guide/styling' },
           { text: 'Building and packaging', link: '/guide/building' },
+          { text: 'Desktop download popup', link: '/guide/desktop-download' },
           { text: 'Converting an existing app', link: '/guide/convert' },
           { text: 'Writing these docs', link: '/guide/documentation' },
         ],

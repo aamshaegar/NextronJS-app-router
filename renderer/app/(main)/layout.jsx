@@ -6,6 +6,7 @@ import '../../styles/globals.css'
 import s from '../../styles/app.module.css'
 import { ThemeToggle } from '../../components/theme-toggle'
 import { themeScript } from '../../components/theme-script'
+import { DesktopDownload } from '../../components/desktop-download'
 
 export const metadata = {
   title: { template: '%s · Next.js App Router Electron', default: 'Next.js App Router Electron' },
@@ -30,6 +31,8 @@ export default function MainLayout({ children }) {
             <main className={s.content}>{children}</main>
           </ViewTransition>
         </div>
+        {/* "Get the desktop app" popup, website only: see renderer/.env.example */}
+        <DesktopDownload />
       </body>
     </html>
   )
