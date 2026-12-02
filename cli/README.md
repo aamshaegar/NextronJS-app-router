@@ -1,41 +1,269 @@
 # next-to-nextron
 
-Turn an existing **Next.js** app into an **Electron desktop app** (with [nextron](https://github.com/saltyshiomix/nextron)), using the setup from [nextjs-app-router-electron](https://github.com/aamshaegar/NextronJS-app-router): a splash screen, a window that remembers its size, an app menu, a tray icon, auto-updates and safe IPC.
+Turn an existing **Next.js** app into an **Electron desktop app** with one command.
+
+It uses [nextron](https://github.com/saltyshiomix/nextron) and the setup from [nextjs-app-router-electron](https://github.com/aamshaegar/NextronJS-app-router):
+
+- a **splash screen** with a progress bar
+- a main window that **remembers its size and position**
+- an **app menu** and a **tray icon**
+- **auto-updates** from GitHub Releases
+- safe **IPC** between your pages and Electron (`window.ipc`)
+- **installers** for Linux, macOS and Windows (electron-builder)
+
+Your app keeps working in the browser too.
+
+---
+
+## Contents
+
+1. [Requirements](#requirements)
+2. [Quick start](#quick-start)
+3. [Options](#options)
+4. [What it changes](#what-it-changes)
+5. [Commands after converting](#commands-after-converting)
+6. [Talking to Electron from your pages](#talking-to-electron-from-your-pages)
+7. [Fixing static export warnings](#fixing-static-export-warnings)
+8. [Customizing the desktop app](#customizing-the-desktop-app)
+9. [Building installers](#building-installers)
+10. [Undoing the conversion](#undoing-the-conversion)
+11. [Troubleshooting](#troubleshooting)
+
+---
+
+## Requirements
+
+- Node.js **20.11** or later
+- A Next.js **13+** app (App Router or Pages Router)
+- The app in a **git** repository with no uncommitted changes, so you can undo the conversion
+
+---
+
+## Quick start
 
 ```bash
 cd my-next-app
-git commit -am "before electron"     # files are moved: commit first
-npx next-to-nextron .                # or: npx next-to-nextron ./path/to/app
-npm run dev --desktop
+git add -A && git commit -m "Before Electron"   # files are moved: commit first
+
+npx next-to-nextron . --dry-run   # 1. see what will change (nothing is modified)
+npx next-to-nextron .             # 2. convert and install packages
+npm run dev --desktop             # 3. open the desktop app
 ```
 
-Options: `--dry-run` (show the plan, change nothing), `--force` (allow uncommitted changes or no git), `--skip-install`.
+You can also point it at another folder: `npx next-to-nextron ../path/to/my-next-app`.
+
+---
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Prints every step and warning, changes nothing |
+| `--force` | Runs even if the app has uncommitted changes or isn't in git |
+| `--skip-install` | Doesn't run `npm install` (or pnpm / yarn / bun) at the end |
+| `--help` | Shows the usage |
+
+The package manager is detected from your lockfile.
+
+---
 
 ## What it changes
 
-| Before | After |
-|---|---|
-| `app/`, `src/`, `public/`, `next.config.*`, `tsconfig.json`, … | moved into `renderer/` (relative imports and `@/` aliases keep working) |
-| `next.config.ts` | renamed `next.config.original.ts`; a new `next.config.ts` adds `output: 'export'`, `distDir: '../app'`, `images.unoptimized` |
-| — | `main/` (Electron main process + preload), `renderer/public/splash.html`, `electron-builder.yml`, `resources/` icons, `scripts/electron-run.mjs` |
-| `dev` / `build` / `start` scripts | desktop versions; the old ones are kept as `web:dev`, `web:build`, `web:start` |
-| `dependencies` | moved to `devDependencies` (they are bundled into the static export), plus `electron-serve`, `electron-store`, `electron-updater`; `electron`, `electron-builder`, `nextron` added |
+### Folder layout
 
-README, lockfiles, ESLint/Prettier configs, `.github/`, `docs/` and `scripts/` stay at the root.
+```text
+Before                         After
+my-next-app/                   my-next-app/
+├─ app/ or src/                ├─ main/                  ← NEW: Electron main process
+├─ public/                     │  ├─ main.js             (startup, windows, IPC handlers)
+├─ components/                 │  ├─ preload.js          (exposes window.ipc)
+├─ next.config.ts              │  └─ helpers/            (window, splash, menu, tray, updater)
+├─ tsconfig.json               ├─ renderer/              ← your Next.js app, moved here
+├─ package.json                │  ├─ app/ or src/
+└─ README.md                   │  ├─ public/
+                               │  │  └─ splash.html      ← NEW: splash screen
+                               │  ├─ components/
+                               │  ├─ next.config.ts      ← NEW wrapper (Electron settings)
+                               │  ├─ next.config.original.ts  ← your settings
+                               │  └─ tsconfig.json
+                               ├─ resources/             ← NEW: app icons
+                               ├─ scripts/electron-run.mjs  ← NEW: dev/start/build runner
+                               ├─ electron-builder.yml   ← NEW: installer settings
+                               ├─ package.json           (updated)
+                               └─ README.md
+```
+
+Your whole Next.js project moves into `renderer/`, so relative imports and `@/` path aliases keep working.
+
+These stay at the root: `package.json`, lockfiles, `node_modules`, `.git`, `.gitignore`, `.github/`, `.vscode/`, `docs/`, `scripts/`, README/LICENSE/CHANGELOG, ESLint and Prettier configs.
+
+### next.config
+
+Electron loads plain files, so Next.js must do a **static export**. Your config is renamed to `next.config.original.*`, and a small wrapper adds:
+
+```js
+output: 'export',
+distDir: process.env.NODE_ENV === 'production' ? '../app' : '.next',
+trailingSlash: true,
+images: { unoptimized: true },
+```
+
+**Keep editing your own settings in `next.config.original.*`.** If your config exports a function, the wrapper stops with a message; merge the options above into it by hand.
+
+### package.json
+
+| Field | Change |
+|---|---|
+| `scripts.dev` / `build` / `start` | Desktop-aware versions (see below). Your old ones are kept as `web:dev`, `web:build`, `web:start` |
+| `scripts.postinstall` | `electron-builder install-app-deps` (added after yours, if any) |
+| `main` | `app/main.js` |
+| `dependencies` | Moved to `devDependencies`: they are bundled into the static export, and this stops electron-builder from packing Next and React into the app |
+| new `dependencies` | `electron-serve`, `electron-store`, `electron-updater` |
+| new `devDependencies` | `electron`, `electron-builder`, `nextron`, `serve` |
+
+### Other files
+
+- `.gitignore`: adds `/app/`, `/dist/`, `renderer/.next/`, `renderer/out/`
+- TypeScript projects get `renderer/electron-ipc.d.ts` with the types for `window.ipc`
+
+---
 
 ## Commands after converting
 
 | Command | What it does |
 |---|---|
-| `npm run dev --desktop` | Electron + Next dev server, hot reload |
-| `npm run dev` | the web app in your browser |
-| `npm run start --desktop` | production build in Electron, no installers |
-| `npm run build` | installers in `dist/` |
+| `npm run dev --desktop` | Desktop app in dev mode with hot reload and DevTools |
+| `npm run dev` | Your web app in the browser at <http://localhost:3000> |
+| `npm run start --desktop` | Production build running in Electron (no installers) |
+| `npm run start` | Production static build served in the browser |
+| `npm run build` | Production build plus installers in `dist/` |
 
-## Static export limits
+`PORT=4000 npm run dev` changes the port, and `BROWSER=none npm run dev` doesn't open the browser.
 
-Electron loads static files, so code that needs a Next.js server will not work. The tool lists what it finds:
-Server Actions, `cookies()`/`headers()`, middleware/proxy, API routes, `getServerSideProps`, and dynamic routes without `generateStaticParams()`.
-Move that logic to the main process and call it with `window.ipc.invoke(...)`.
+With pnpm, yarn or bun, use `pnpm dev --desktop` and so on.
 
-Full guide: https://aamshaegar.github.io/NextronJS-app-router/guide/convert
+---
+
+## Talking to Electron from your pages
+
+`window.ipc` exists **only inside Electron**, so always check for it. Use it in Client Components (`'use client'`).
+
+**Send a message (fire and forget):**
+
+```js
+window.ipc?.send('message', 'Hello')
+```
+
+**Ask the main process and wait for the answer:**
+
+```js
+// page
+const version = await window.ipc?.invoke('app:version')
+
+// main/main.js (already included)
+ipcMain.handle('app:version', () => app.getVersion())
+```
+
+**Listen to the main process:**
+
+```js
+'use client'
+import { useEffect } from 'react'
+
+useEffect(() => {
+  if (!window.ipc) return
+  return window.ipc.on('updater:status', ({ status }) => console.log(status)) // returns unsubscribe
+}, [])
+```
+
+Add your own handlers in `main/main.js` with `ipcMain.handle(...)` (to answer `invoke`) or `ipcMain.on(...)` (to receive `send`).
+
+---
+
+## Fixing static export warnings
+
+A static export has **no Next.js server**. The converter scans your code and lists what will break:
+
+| Warning | Fix |
+|---|---|
+| Server Actions (`'use server'`) | Move the logic to `main/main.js` and call it with `window.ipc.invoke(...)` |
+| `cookies()` / `headers()` from `next/headers` | Use `localStorage`, or keep the data in the main process (e.g. `electron-store`) |
+| Middleware / proxy | Do the check in the page or in a layout on the client |
+| API routes (`route.ts`, `pages/api`) | Move them to IPC handlers in the main process |
+| `getServerSideProps` | Use `getStaticProps` or fetch on the client |
+| Dynamic routes without `generateStaticParams()` | Add `generateStaticParams()`, or use a query string (`/post?id=1`) |
+
+Example for a dynamic route:
+
+```tsx
+// renderer/app/blog/[slug]/page.tsx
+export function generateStaticParams() {
+  return [{ slug: 'hello' }, { slug: 'world' }]
+}
+```
+
+The main process is plain Node.js, so it can read files, use databases, call APIs with secrets, and so on.
+
+---
+
+## Customizing the desktop app
+
+| What | Where |
+|---|---|
+| Window size, startup steps, IPC handlers | `main/main.js` |
+| Splash screen look and text | `renderer/public/splash.html` |
+| Splash progress steps | `splash.progress(…)` calls in `main/main.js` |
+| App menu | `main/helpers/menu.js` |
+| Tray icon and menu | `main/helpers/tray.js`, `renderer/public/tray.png` |
+| App icons | `resources/icon.png` (Linux), `icon.icns` (macOS), `icon.ico` (Windows) |
+| App name, id, installer settings | `electron-builder.yml` |
+| Auto-updates | uncomment `publish` in `electron-builder.yml` |
+
+---
+
+## Building installers
+
+```bash
+npm run build                 # installers for your current OS in dist/
+npx nextron build --win       # or --mac / --linux
+```
+
+**Code signing:** set `CSC_LINK` and `CSC_KEY_PASSWORD` (plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for macOS notarization) as environment variables. Without them, builds are unsigned.
+
+**Auto-updates:** uncomment the `publish` block in `electron-builder.yml`, set your GitHub owner and repo, then publish with:
+
+```bash
+GH_TOKEN=<token> npx nextron build --publish always
+```
+
+---
+
+## Undoing the conversion
+
+Because you committed first:
+
+```bash
+git reset --hard && git clean -fd
+npm install
+```
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `renderer/ already exists` | The app looks converted already |
+| `The target has uncommitted changes` | Commit first, or pass `--force` |
+| `next.config exports a function` | Make `next.config.original.*` export an object, or merge the Electron options by hand |
+| Build error about `output: 'export'` | Check the warnings list above; one of those features is used |
+| Blank window in dev | Wait for `next dev` to finish compiling, then reload (Ctrl+R) |
+| pnpm: Electron doesn't start | Run `pnpm approve-builds` and add `node-linker=hoisted` to `.npmrc` |
+| Images don't load | Use paths from `public/` (`/logo.png`); the image optimizer is off in Electron |
+
+---
+
+- Full documentation: <https://aamshaegar.github.io/NextronJS-app-router/guide/convert>
+- Source and issues: <https://github.com/aamshaegar/NextronJS-app-router>
+
+License: MIT
