@@ -5,6 +5,8 @@
  *
  *   npx next-to-nextron <path-to-next-app> [--dry-run] [--force] [--skip-install]
  *   npx next-to-nextron --new <app-name>          (create-next-app, then convert)
+ *   npx next-to-nextron --update <path>           (refresh a converted app)
+ *   npx next-to-nextron --revert <path>           (undo a conversion)
  *   npm run convert -- <path-to-next-app> …      (from a clone of this repo)
  *
  * What it does, in the target folder:
@@ -19,6 +21,7 @@
 import { execSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { componentFile, hash, ownedFiles, titleCase } from './generate.mjs'
 
 // Inside the repo: use the repo itself (always current).
 // Published package: template files are bundled in ./template (see sync-template.mjs).
@@ -33,6 +36,17 @@ let FORCE = flags.has('--force')
 const SKIP_INSTALL = flags.has('--skip-install')
 const NEW = flags.has('--new')
 const IGNORE_SERVER = flags.has('--ignore-server')
+
+if (flags.has('--update')) {
+  if (!target) {
+    console.error('Usage: npx next-to-nextron --update <path-to-app> [--dry-run] [--overwrite] [--force] [--skip-install]')
+    process.exit(1)
+  }
+  const { update } = await import('./update.mjs')
+  const version = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'package.json'), 'utf8')).version
+  update(path.resolve(target), TEMPLATE, version, { dry: DRY, force: FORCE, overwrite: flags.has('--overwrite'), skipInstall: SKIP_INSTALL })
+  process.exit(0)
+}
 
 if (flags.has('--revert')) {
   if (!target) {
@@ -61,6 +75,9 @@ if (!target || flags.has('--help')) {
                   proxy/middleware, Server Actions, auth…); you fix them afterwards
   --new           create the app first with create-next-app (App Router, TypeScript,
                   Tailwind, ESLint), then convert it:  npx next-to-nextron --new my-app
+  --update        bring a converted app up to date with this version (files you
+                  edited are kept and their diff shown; add --overwrite to replace them)
+                  npx next-to-nextron --update <path-to-app>
   --revert        undo a conversion: back to the plain Next.js app
                   npx next-to-nextron --revert <path-to-app>`)
   process.exit(target ? 0 : 1)
@@ -115,9 +132,11 @@ const actions = []
 const plan = (desc, fn) => actions.push({ desc, fn })
 // Everything the conversion does is recorded in MANIFEST, so --revert can undo it.
 const MANIFEST = '.next-to-nextron.json'
-const manifest = { version: 1, moved: [], config: null, created: [], layout: null, gitignore: [], packageJson: null }
+const TOOL_VERSION = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'package.json'), 'utf8')).version
+const manifest = { version: 1, tool: TOOL_VERSION, moved: [], config: null, created: [], hashes: {}, layout: null, gitignore: [], packageJson: null }
 const write = (rel, content) => {
   manifest.created.push(rel)
+  manifest.hashes[rel] = hash(content) // lets --update tell whether you edited the file
   plan(`write ${rel}`, () => {
     fs.mkdirSync(path.dirname(R(rel)), { recursive: true })
     fs.writeFileSync(R(rel), content)
@@ -149,94 +168,47 @@ plan(`create renderer/`, () => fs.mkdirSync(R('renderer')))
 manifest.moved = toMove
 for (const name of toMove) plan(`move ${name} → renderer/${name}`, () => fs.renameSync(R(name), R('renderer', name)))
 
-// ---------------------------------------------------------------- 2. next.config wrapper
+// ---------------------------------------------------------------- 2-4. generated files
+// next.config wrapper, main/, splash, run script, nextron.config, .env.example, popup…
+// (cli/generate.mjs: --update regenerates the same files later)
 const CONFIG_NAMES = ['next.config.ts', 'next.config.mts', 'next.config.mjs', 'next.config.js', 'next.config.cjs']
 const userConfig = CONFIG_NAMES.find((n) => toMove.includes(n))
-const isTsConfig = userConfig && /\.m?ts$/.test(userConfig)
-const wrapperName = isTsConfig ? 'next.config.ts' : 'next.config.mjs'
 const renamedConfig = userConfig && userConfig.replace('next.config.', 'next.config.original.')
-
-// Next reads .env files from renderer/; this also reads the one at the project root
-// (cwd: every script runs from there), so one .env configures everything.
-const loadRootEnv = `// Also read the .env at the project root (see .env.example). Set variables are kept.
-try {
-  process.loadEnvFile('.env')
-} catch {}
-`
-const electronOptions = `  // Electron loads static files, so Next must do a static export (required by nextron).
-  output: 'export',
-  // nextron expects the production build in <project>/app.
-  distDir: process.env.NODE_ENV === 'production' ? '../app' : '.next',
-  trailingSlash: true,`
+const isTs = exists(R('tsconfig.json'))
+const compDir = exists(R('src')) ? 'renderer/src/components' : 'renderer/components'
+const productName = pkg.productName || titleCase(pkg.name || path.basename(ROOT))
+const ctx = {
+  isModule: pkg.type === 'module',
+  productName,
+  filePrefix: String(pkg.name || 'app'),
+  isTs,
+  compDir,
+  config: userConfig ? { original: userConfig, renamed: renamedConfig } : null,
+}
+const generated = ownedFiles(TEMPLATE, ctx)
+const compFile = componentFile(ctx)
 
 if (userConfig) {
-  manifest.config = { original: userConfig, renamed: renamedConfig }
+  manifest.config = ctx.config
   plan(`rename renderer/${userConfig} → renderer/${renamedConfig}`, () =>
     fs.renameSync(R('renderer', userConfig), R('renderer', renamedConfig)),
   )
-  const importPath = `./${renamedConfig.replace(/\.m?ts$/, '')}`
-  write(
-    `renderer/${wrapperName}`,
-    `${loadRootEnv}
-// Added by the nextron converter. Your own settings are in ${renamedConfig}:
-// edit them there. This file adds the options Electron needs on top.
-import userConfig from '${isTsConfig ? importPath : `./${renamedConfig}`}'
+}
+const skipGenerated = new Set()
+if (['nextron.config.js', 'nextron.config.mjs', 'nextron.config.ts', 'nextron.config.mts'].some((n) => exists(R(n)))) {
+  warn('A nextron.config already exists: add the DEVTOOLS/SPLASH webpack setting from the template by hand.')
+  skipGenerated.add('nextron.config.mjs')
+}
+const addPopup = !exists(R(compFile.replace(/^renderer\//, '')))
+if (!addPopup) {
+  warn(`${compFile.replace(/^renderer\//, '')} already exists: the download popup was not added.`)
+  skipGenerated.add(compFile)
+}
+for (const [rel, content] of generated) if (!skipGenerated.has(rel)) write(rel, content)
 
-if (typeof userConfig === 'function') {
-  throw new Error(
-    'next.config exports a function. Make ${renamedConfig} export a plain object, ' +
-      'or merge the Electron options from ${wrapperName} into it by hand.',
-  )
-}
-
-export default {
-  ...userConfig,
-${electronOptions}
-  images: { ...userConfig.images, unoptimized: true }, // no image server inside Electron
-  // Cache Components / Partial Prefetching need a Next server: not supported with a static export.
-  ...(userConfig.cacheComponents && { cacheComponents: false }),
-  ...(userConfig.partialPrefetching && { partialPrefetching: false }),
-}
-`,
-  )
-} else {
-  write(
-    'renderer/next.config.mjs',
-    `${loadRootEnv}
-/** @type {import('next').NextConfig} */
-export default {
-${electronOptions}
-  images: { unoptimized: true }, // no image server inside Electron
-}
-`,
-  )
-}
-
-// ---------------------------------------------------------------- 3. main process
-const isModule = pkg.type === 'module'
-const mainFiles = ['main.js', 'preload.js', ...fs.readdirSync(path.join(TEMPLATE, 'main', 'helpers')).map((f) => `helpers/${f}`)]
-for (const f of mainFiles) {
-  let src = fs.readFileSync(path.join(TEMPLATE, 'main', f), 'utf8')
-  // The splash is a plain HTML file in public/, so it works with any root layout.
-  src = src.replace("routeURL('/splash')", "routeURL('/splash.html')")
-  // In a CommonJS package nextron bundles main as UMD, where import.meta is not available.
-  if (!isModule) src = src.replaceAll('import.meta.dirname', '__dirname')
-  if (f === 'helpers/menu.js') {
-    src = src.replace(/\s*\{\s*label: 'Learn more',[\s\S]*?\},\n/, '\n')
-    src = src.replace("import { app, Menu, shell } from 'electron'", "import { app, Menu } from 'electron'")
-  }
-  write(`main/${f}`, src)
-}
-
-// ---------------------------------------------------------------- 4. splash, icons, builder config, run script
-const productName = pkg.productName || titleCase(pkg.name || path.basename(ROOT))
-write(
-  'renderer/public/splash.html',
-  fs.readFileSync(path.join(import.meta.dirname, 'splash.html'), 'utf8').replace('__APP_NAME__', JSON.stringify(productName)),
-)
+// Icons and installer settings: yours to edit, never touched by --update.
 if (!exists(R('public', 'tray.png'))) copy('renderer/public/tray.png', 'renderer/public/tray.png')
 if (!exists(R('resources'))) copy('resources')
-
 const maintainer = (typeof pkg.author === 'string' ? pkg.author.replace(/\s*[<(].*$/, '') : pkg.author?.name) || productName
 const appId = `com.example.${String(pkg.name || 'app').replace(/[^a-z0-9]/gi, '').toLowerCase()}`
 write(
@@ -274,57 +246,10 @@ win:
   artifactName: \${name}-setup.\${ext}
 `,
 )
-copy('scripts/run.mjs', 'scripts/electron-run.mjs')
-// Bakes DEVTOOLS / SPLASH from .env into the main process (works for CommonJS and ESM packages as .mjs).
-if (['nextron.config.js', 'nextron.config.mjs', 'nextron.config.ts', 'nextron.config.mts'].some((n) => exists(R(n)))) {
-  warn('A nextron.config already exists: add the DEVTOOLS/SPLASH webpack setting from the template by hand.')
-} else {
-  write('nextron.config.mjs', fs.readFileSync(path.join(TEMPLATE, 'nextron.config.js'), 'utf8'))
-}
 
-// All the env settings this tool adds, in one root file. The user's own .env.example
-// (if any) moved to renderer/ with the app, where Next keeps reading it.
-write(
-  '.env.example',
-  fs.readFileSync(path.join(TEMPLATE, '.env.example'), 'utf8')
-    .replace('renderer/next.config.js', `renderer/${userConfig ? wrapperName : 'next.config.mjs'}`)
-    .replace('renderer/components/desktop-download.jsx', 'the DesktopDownload component')
-    .replace('nextron.config.js', 'nextron.config.mjs')
-    .replace(/https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases/, 'https://github.com/<owner>/<repo>/releases'),
-)
-
-// TypeScript: declare window.ipc
-if (exists(R('tsconfig.json'))) {
-  write(
-    'renderer/electron-ipc.d.ts',
-    `// Added by the nextron converter: the API exposed by main/preload.js.
-// It only exists inside Electron, so check \`if (window.ipc)\` before using it.
-interface Window {
-  ipc?: {
-    send(channel: string, value?: unknown): void
-    invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T>
-    on(channel: string, callback: (...args: any[]) => void): () => void
-  }
-}
-`,
-  )
-}
-
-// ---------------------------------------------------------------- download popup (website only)
-const isTs = exists(R('tsconfig.json'))
-const hasSrc = exists(R('src'))
-const compDir = hasSrc ? 'renderer/src/components' : 'renderer/components'
-const compFile = `${compDir}/desktop-download.${isTs ? 'tsx' : 'jsx'}`
-const filePrefix = String(pkg.name || 'app')
+// ---------------------------------------------------------------- download popup in the root layout
 const popupManual = []
-if (exists(R(compFile.replace(/^renderer\//, '')))) {
-  warn(`${compFile.replace(/^renderer\//, '')} already exists: the download popup was not added.`)
-} else {
-  write(
-    compFile,
-    fs.readFileSync(path.join(TEMPLATE, 'renderer/components/desktop-download.jsx'), 'utf8')
-      .replace("const FILE_PREFIX = 'nextjs-app-router-electron'", `const FILE_PREFIX = ${JSON.stringify(filePrefix)}`)
-  )
+if (addPopup) {
   // Insert <DesktopDownload /> into the root layout, or explain how to.
   const layoutDir = ['src/app', 'app'].find((d) => exists(R(d)))
   const layoutName = layoutDir && ['layout.tsx', 'layout.jsx', 'layout.js', 'layout.ts'].find((n) => exists(R(layoutDir, n)))
@@ -473,9 +398,6 @@ log(`Done. In ${ROOT}:
   Undo everything: npx next-to-nextron --revert ${path.relative(process.cwd(), ROOT) || '.'}`)
 
 // ---------------------------------------------------------------- utils
-function titleCase(s) {
-  return String(s).replace(/^@[^/]+\//, '').split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
-}
 function sortKeys(o) {
   return Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
 }

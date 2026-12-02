@@ -25,6 +25,8 @@ It includes:
 ```bash
 npx next-to-nextron ./my-next-app
 npx next-to-nextron --new my-app    # or start from scratch: create-next-app + convert
+npx next-to-nextron --update ./my-next-app   # later: get new features of the tool
+npx next-to-nextron --revert ./my-next-app   # undo: back to a plain Next.js app
 ```
 
 This moves your app into `renderer/`, adds the Electron main process, splash screen and build config, and installs the packages. See the [npm package](https://www.npmjs.com/package/next-to-nextron), [cli/README.md](cli/README.md) or the [guide](https://aamshaegar.github.io/NextronJS-app-router/guide/convert).

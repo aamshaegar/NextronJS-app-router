@@ -47,7 +47,7 @@ features:
     link: /guide/desktop-download
   - icon: 📦
     title: Convert an existing app
-    details: Already have a Next.js app? Run npx next-to-nextron to turn it into a desktop app.
+    details: Already have a Next.js app? npx next-to-nextron turns it into a desktop app, keeps it up to date (--update) and can undo it (--revert).
     link: /guide/convert
 ---
 

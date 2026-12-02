@@ -23,6 +23,28 @@ npx next-to-nextron --new my-app
 cd my-app && npm run dev --desktop
 ```
 
+## Update a converted app
+
+New versions of `next-to-nextron` don't change apps you already converted. To get the new features:
+
+```bash
+npx next-to-nextron@latest --update ./my-app --dry-run   # see what would change
+npx next-to-nextron@latest --update ./my-app
+```
+
+It refreshes the files the converter owns: `main/`, the splash, `scripts/electron-run.mjs`, `nextron.config.mjs`, `.env.example`, the download popup and the `next.config` wrapper. When converting, it saves a fingerprint of each file, so it knows which ones you changed:
+
+| The file… | What `--update` does |
+|---|---|
+| is unchanged since the conversion | replaces it with the new version |
+| was edited by you | keeps yours and shows the diff (`--overwrite` replaces it) |
+| was deleted by you | leaves it deleted |
+| is new in this version | adds it |
+
+It also adds missing Electron packages to `package.json`. It never touches the rest of your app, `electron-builder.yml` or your icons. It needs a clean git working tree (or `--force`), so you can review everything with `git diff`.
+
+**Apps converted before 0.1.5** have no `.next-to-nextron.json`. `--update` still works: files that differ from the new version count as edited by you, and it creates the record, so later `--update` and `--revert` runs work normally.
+
 ## Undo it
 
 ```bash

@@ -1,6 +1,6 @@
 {
   "name": "next-to-nextron",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Turn an existing Next.js app into an Electron desktop app (nextron, App Router, splash screen, tray, auto-updates)",
   "type": "module",
   "bin": {
@@ -8,6 +8,8 @@
   },
   "files": [
     "index.mjs",
+    "generate.mjs",
+    "update.mjs",
     "revert.mjs",
     "splash.html",
     "template"

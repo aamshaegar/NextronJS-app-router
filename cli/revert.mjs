@@ -28,7 +28,7 @@ export function revert(ROOT, { dry, force, skipInstall }) {
   if (!exists(R(MANIFEST))) {
     fail(
       `No ${MANIFEST} in ${ROOT}: this app was not converted by next-to-nextron 0.1.5 or later.\n` +
-        '  If it is in git, go back to the commit before the conversion instead.',
+        '  Run --update once to create it, or go back to the commit before the conversion with git.',
     )
   }
   const m = JSON.parse(fs.readFileSync(R(MANIFEST), 'utf8'))
@@ -151,6 +151,15 @@ export function revert(ROOT, { dry, force, skipInstall }) {
     })
   }
 
+  if (!m.packageJson) {
+    plan('package.json: not restored (converted before 0.1.5, so the original is unknown)', () =>
+      warn(
+        'Restore package.json by hand: scripts dev/build/start ("next dev"…), remove "main" and the Electron packages.\n' +
+          '  Also delete what the old version added and could not be recorded, if you don\'t need it:\n' +
+          '  electron-builder.yml, resources/ (app icons), public/tray.png, and its lines in .gitignore.',
+      ),
+    )
+  }
   plan(`delete ${MANIFEST}`, () => rm(MANIFEST))
 
   // ---------------------------------------------------------------- run
