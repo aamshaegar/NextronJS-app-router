@@ -34,7 +34,7 @@ cd my-app && npm run dev --desktop
 
 ## Things to fix by hand
 
-Static export has no server. **Before changing anything**, the tool checks for server-only features. If it finds any, it stops, changes nothing, and lists them. Fix them and run it again, or pass `--ignore-server` to convert anyway. It checks for Server Actions, `'use cache'`, `next/headers`, middleware/proxy, API routes, `getServerSideProps` and dynamic routes without `generateStaticParams()`. Move server work to the main process ([IPC](./ipc.md)).
+Static export has no server. **Before changing anything**, the tool checks for server-only features. If it finds any, it stops, changes nothing, and lists them. Fix them and run it again, or pass `--ignore-server` to convert anyway. It checks for Server Actions, `'use cache'`, `next/headers`, `server-only`, server-side auth libraries (NextAuth, Clerk, Supabase SSR…), middleware/proxy, API routes, `getServerSideProps` and dynamic routes without `generateStaticParams()`. Move server work to the main process ([IPC](./ipc.md)).
 
 ## Publishing the tool (maintainers)
 
