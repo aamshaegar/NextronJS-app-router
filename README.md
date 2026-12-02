@@ -1,5 +1,7 @@
 # nextjs-app-router-electron
 
+[![npm](https://img.shields.io/npm/v/next-to-nextron?label=next-to-nextron&logo=npm)](https://www.npmjs.com/package/next-to-nextron) [![npm downloads](https://img.shields.io/npm/dm/next-to-nextron)](https://www.npmjs.com/package/next-to-nextron) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A desktop app starter built with **Electron 43 + Next.js 16 (App Router) + React 19.2**, on top of [nextron](https://github.com/saltyshiomix/nextron).
 
 📖 **Full documentation: https://aamshaegar.github.io/NextronJS-app-router/** (source in [`docs/`](docs/), built with VitePress)
@@ -23,7 +25,7 @@ It includes:
 npx next-to-nextron ./my-next-app
 ```
 
-This moves your app into `renderer/`, adds the Electron main process, splash screen and build config, and installs the packages. See [cli/README.md](cli/README.md) or the [guide](https://aamshaegar.github.io/NextronJS-app-router/guide/convert).
+This moves your app into `renderer/`, adds the Electron main process, splash screen and build config, and installs the packages. See the [npm package](https://www.npmjs.com/package/next-to-nextron), [cli/README.md](cli/README.md) or the [guide](https://aamshaegar.github.io/NextronJS-app-router/guide/convert).
 
 ---
 
