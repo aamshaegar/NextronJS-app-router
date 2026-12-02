@@ -41,4 +41,14 @@ features:
     title: Browser or desktop
     details: Run the same UI in the browser or as a desktop app, in dev or prod, with one command each.
     link: /reference/commands
+  - icon: 📦
+    title: Convert an existing app
+    details: Already have a Next.js app? Run npx next-to-nextron to turn it into a desktop app.
+    link: /guide/convert
 ---
+
+<div style="display:flex;justify-content:center;gap:8px;margin-top:32px">
+
+[![npm](https://img.shields.io/npm/v/next-to-nextron?label=next-to-nextron&logo=npm)](https://www.npmjs.com/package/next-to-nextron) [![npm downloads](https://img.shields.io/npm/dm/next-to-nextron)](https://www.npmjs.com/package/next-to-nextron)
+
+</div>

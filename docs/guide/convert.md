@@ -1,5 +1,7 @@
 # Converting an existing Next.js app
 
+[![npm](https://img.shields.io/npm/v/next-to-nextron?label=next-to-nextron&logo=npm)](https://www.npmjs.com/package/next-to-nextron) [![npm downloads](https://img.shields.io/npm/dm/next-to-nextron)](https://www.npmjs.com/package/next-to-nextron)
+
 `next-to-nextron` turns a Next.js app you already have into a desktop app with this template's setup.
 
 ```bash
