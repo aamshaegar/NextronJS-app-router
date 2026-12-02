@@ -52,6 +52,16 @@ npm run dev --desktop             # 3. open the desktop app
 
 You can also point it at another folder: `npx next-to-nextron ../path/to/my-next-app`.
 
+### Starting from scratch
+
+No Next.js app yet? `--new` creates one with `create-next-app` (App Router, TypeScript, Tailwind, ESLint) and converts it in one go:
+
+```bash
+npx next-to-nextron --new my-app
+cd my-app
+npm run dev --desktop
+```
+
 ---
 
 ## Options
@@ -60,6 +70,7 @@ You can also point it at another folder: `npx next-to-nextron ../path/to/my-next
 |---|---|
 | `--dry-run` | Prints every step and warning, changes nothing |
 | `--force` | Runs even if the app has uncommitted changes or isn't in git |
+| `--new` | Creates the app first with `create-next-app`, then converts it: `npx next-to-nextron --new my-app` |
 | `--skip-install` | Doesn't run `npm install` (or pnpm / yarn / bun) at the end |
 | `--help` | Shows the usage |
 
@@ -107,6 +118,8 @@ distDir: process.env.NODE_ENV === 'production' ? '../app' : '.next',
 trailingSlash: true,
 images: { unoptimized: true },
 ```
+
+If your config turns on `cacheComponents` or `partialPrefetching` (new `create-next-app` projects do), the wrapper turns them off: they need a Next.js server.
 
 **Keep editing your own settings in `next.config.original.*`.** If your config exports a function, the wrapper stops with a message; merge the options above into it by hand.
 
@@ -190,6 +203,7 @@ A static export has **no Next.js server**. The converter scans your code and lis
 | `cookies()` / `headers()` from `next/headers` | Use `localStorage`, or keep the data in the main process (e.g. `electron-store`) |
 | Middleware / proxy | Do the check in the page or in a layout on the client |
 | API routes (`route.ts`, `pages/api`) | Move them to IPC handlers in the main process |
+| `'use cache'` | Remove it: Cache Components are off in a static export |
 | `getServerSideProps` | Use `getStaticProps` or fetch on the client |
 | Dynamic routes without `generateStaticParams()` | Add `generateStaticParams()`, or use a query string (`/post?id=1`) |
 

@@ -4,6 +4,7 @@
  * with the same setup as this template.
  *
  *   npx next-to-nextron <path-to-next-app> [--dry-run] [--force] [--skip-install]
+ *   npx next-to-nextron --new <app-name>          (create-next-app, then convert)
  *   npm run convert -- <path-to-next-app> …      (from a clone of this repo)
  *
  * What it does, in the target folder:
@@ -27,8 +28,9 @@ const args = process.argv.slice(2)
 const flags = new Set(args.filter((a) => a.startsWith('--')))
 const target = args.find((a) => !a.startsWith('--'))
 const DRY = flags.has('--dry-run')
-const FORCE = flags.has('--force')
+let FORCE = flags.has('--force')
 const SKIP_INSTALL = flags.has('--skip-install')
+const NEW = flags.has('--new')
 
 const log = (m) => console.log(`\x1b[36m[convert]\x1b[0m ${m}`)
 const warn = (m) => console.log(`\x1b[33m[convert] warning:\x1b[0m ${m}`)
@@ -42,11 +44,30 @@ if (!target || flags.has('--help')) {
 
   --dry-run       show what would change, change nothing
   --force         run even if the target has uncommitted git changes
-  --skip-install  don't run the package manager install at the end`)
+  --skip-install  don't run the package manager install at the end
+  --new           create the app first with create-next-app (App Router, TypeScript,
+                  Tailwind, ESLint), then convert it:  npx next-to-nextron --new my-app`)
   process.exit(target ? 0 : 1)
 }
 
 const ROOT = path.resolve(target)
+
+// --new: scaffold a fresh Next.js app with create-next-app, then convert it below.
+if (NEW) {
+  if (fs.existsSync(ROOT)) fail(`${ROOT} already exists. --new needs a name for a new folder.`)
+  if (DRY) fail('--dry-run cannot be combined with --new (there is nothing to look at yet).')
+  console.log(`\x1b[36m[convert]\x1b[0m Creating a Next.js app in ${ROOT} with create-next-app…`)
+  const r = spawnSync('npx', ['--yes', 'create-next-app@latest', ROOT, '--yes'], {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' },
+  })
+  if (r.status !== 0 || !fs.existsSync(path.join(ROOT, 'package.json'))) {
+    console.error('\x1b[31m[convert]\x1b[0m create-next-app failed, see the error above.')
+    process.exit(1)
+  }
+  FORCE = true // the folder is brand new: nothing of the user's can be lost
+}
 const R = (...p) => path.join(ROOT, ...p)
 const exists = (p) => fs.existsSync(p)
 
@@ -139,6 +160,9 @@ export default {
   ...userConfig,
 ${electronOptions}
   images: { ...userConfig.images, unoptimized: true }, // no image server inside Electron
+  // Cache Components / Partial Prefetching need a Next server: not supported with a static export.
+  ...(userConfig.cacheComponents && { cacheComponents: false }),
+  ...(userConfig.partialPrefetching && { partialPrefetching: false }),
 }
 `,
   )
@@ -333,6 +357,7 @@ function scanForServerFeatures() {
   const read = (f) => fs.readFileSync(f, 'utf8')
   hit('Server Actions ("use server") need a server: move that logic to the main process over IPC', files.filter((f) => /['"]use server['"]/.test(read(f))))
   hit('cookies()/headers() from next/headers need a server', files.filter((f) => /from ['"]next\/headers['"]/.test(read(f))))
+  hit("'use cache' needs cacheComponents, which a static export turns off: remove the directive", files.filter((f) => /['"]use cache(:[\w-]+)?['"]/.test(read(f))))
   hit('getServerSideProps needs a server', files.filter((f) => /getServerSideProps/.test(read(f))))
   const dynamic = files.filter((f) => /[/\\]\[[^/\\]+\][/\\]page\.m?[jt]sx?$/.test(f) && !/generateStaticParams/.test(read(f)))
   hit('Dynamic routes need generateStaticParams() in a static export', dynamic)
