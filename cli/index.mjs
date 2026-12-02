@@ -32,6 +32,7 @@ const DRY = flags.has('--dry-run')
 let FORCE = flags.has('--force')
 const SKIP_INSTALL = flags.has('--skip-install')
 const NEW = flags.has('--new')
+const IGNORE_SERVER = flags.has('--ignore-server')
 
 const log = (m) => console.log(`\x1b[36m[convert]\x1b[0m ${m}`)
 const warn = (m) => console.log(`\x1b[33m[convert] warning:\x1b[0m ${m}`)
@@ -46,6 +47,8 @@ if (!target || flags.has('--help')) {
   --dry-run       show what would change, change nothing
   --force         run even if the target has uncommitted git changes
   --skip-install  don't run the package manager install at the end
+  --ignore-server convert even if the app uses server-only features (API routes,
+                  proxy/middleware, Server Actions, auth…); you fix them afterwards
   --new           create the app first with create-next-app (App Router, TypeScript,
                   Tailwind, ESLint), then convert it:  npx next-to-nextron --new my-app`)
   process.exit(target ? 0 : 1)
@@ -368,8 +371,26 @@ plan('update package.json', () => {
   fs.writeFileSync(R('package.json'), `${JSON.stringify(p, null, 2)}\n`)
 })
 
-// ---------------------------------------------------------------- static export check (warnings only)
+// ---------------------------------------------------------------- static export check, BEFORE changing anything
+// nextron loads a static export: plain HTML files, no Next.js server. An app that needs a
+// server would convert "fine" and then fail to build or silently lose features, so stop here.
 const findings = scanForServerFeatures()
+if (findings.length) {
+  console.log('')
+  warn('This app uses features that need a running Next.js server:')
+  for (const f of findings) console.log(`  ✗ ${f}`)
+  console.log(`
+  A nextron app loads a static export (plain HTML, no server), so these would
+  stop the build or stop working.${DRY ? '' : ' Nothing was changed.'}
+
+  What you can do:
+    • Rework them for a static app: move server logic to the Electron main process
+      and call it with window.ipc.invoke(...), add generateStaticParams() to dynamic
+      routes, do auth checks on the client. Then run this again.
+    • Convert anyway and fix them afterwards:  --ignore-server
+`)
+  if (!DRY && !IGNORE_SERVER) process.exit(1)
+}
 
 // ---------------------------------------------------------------- run
 log(`${DRY ? 'Dry run for' : 'Converting'} ${ROOT}`)
@@ -377,7 +398,6 @@ for (const a of actions) {
   console.log(`  • ${a.desc}`)
   if (!DRY) a.fn()
 }
-for (const f of findings) warn(f)
 
 if (DRY) {
   log('Dry run: nothing was changed.')
@@ -432,7 +452,7 @@ function scanForServerFeatures() {
     else if (/\.(m?[jt]sx?)$/.test(name)) files.push(p)
   }
   const rel = (p) => path.relative(ROOT, p)
-  const hit = (msg, list) => list.length && out.push(`${msg}:\n      ${list.slice(0, 8).map(rel).join('\n      ')}${list.length > 8 ? '\n      …' : ''}`)
+  const hit = (msg, list) => list.length && out.push(`${msg}:\n        ${list.slice(0, 8).map(rel).join('\n        ')}${list.length > 8 ? '\n        …' : ''}`)
 
   hit('API route handlers (route.ts) only work with static GET responses in a static export', files.filter((f) => /[/\\]route\.m?[jt]sx?$/.test(f)))
   hit('pages/api routes do not exist in a static export', files.filter((f) => /[/\\]pages[/\\]api[/\\]/.test(f)))
@@ -442,6 +462,10 @@ function scanForServerFeatures() {
   hit('cookies()/headers() from next/headers need a server', files.filter((f) => /from ['"]next\/headers['"]/.test(read(f))))
   hit("'use cache' needs cacheComponents, which a static export turns off: remove the directive", files.filter((f) => /['"]use cache(:[\w-]+)?['"]/.test(read(f))))
   hit('getServerSideProps needs a server', files.filter((f) => /getServerSideProps/.test(read(f))))
+  hit("'server-only' modules run only on a server", files.filter((f) => /from ['"]server-only['"]|import ['"]server-only['"]/.test(read(f))))
+  const AUTH = ['next-auth', '@auth/nextjs', '@clerk/nextjs', '@supabase/ssr', '@supabase/auth-helpers-nextjs', 'iron-session', 'better-auth', 'lucia', '@kinde-oss/kinde-auth-nextjs', '@workos-inc/authkit-nextjs']
+  const authDeps = AUTH.filter((d) => allDeps[d])
+  if (authDeps.length) out.push(`Server-side auth (${authDeps.join(', ')}) needs a server: sign-in callbacks, sessions and protected pages won't work`)
   const dynamic = files.filter((f) => /[/\\]\[[^/\\]+\][/\\]page\.m?[jt]sx?$/.test(f) && !/generateStaticParams/.test(read(f)))
   hit('Dynamic routes need generateStaticParams() in a static export', dynamic)
   return out

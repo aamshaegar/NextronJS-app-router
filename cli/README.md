@@ -72,6 +72,7 @@ npm run dev --desktop
 | `--dry-run` | Prints every step and warning, changes nothing |
 | `--force` | Runs even if the app has uncommitted changes or isn't in git |
 | `--new` | Creates the app first with `create-next-app`, then converts it: `npx next-to-nextron --new my-app` |
+| `--ignore-server` | Converts even if the app uses server-only features (see [below](#fixing-static-export-warnings)) |
 | `--skip-install` | Doesn't run `npm install` (or pnpm / yarn / bun) at the end |
 | `--help` | Shows the usage |
 
@@ -217,7 +218,9 @@ Add your own handlers in `main/main.js` with `ipcMain.handle(...)` (to answer `i
 
 ## Fixing static export warnings
 
-A static export has **no Next.js server**. The converter scans your code and lists what will break:
+A static export has **no Next.js server**. Before changing anything, the converter scans your code. If it finds any of the features below, it **stops without touching your files** and lists them. Fix them and run it again, or pass `--ignore-server` to convert anyway and fix them afterwards.
+
+Apps built around a server (for example NextAuth login, API routes and a `proxy.js` that protects pages) can't become a static app without being reworked.
 
 | Warning | Fix |
 |---|---|
@@ -225,6 +228,8 @@ A static export has **no Next.js server**. The converter scans your code and lis
 | `cookies()` / `headers()` from `next/headers` | Use `localStorage`, or keep the data in the main process (e.g. `electron-store`) |
 | Middleware / proxy | Do the check in the page or in a layout on the client |
 | API routes (`route.ts`, `pages/api`) | Move them to IPC handlers in the main process |
+| Server-side auth (`next-auth`, Clerk, Supabase SSR, iron-session, better-auth…) | Sign in on the client, or in the main process, and keep the session there |
+| `server-only` imports | Move that code to the main process |
 | `'use cache'` | Remove it: Cache Components are off in a static export |
 | `getServerSideProps` | Use `getStaticProps` or fetch on the client |
 | Dynamic routes without `generateStaticParams()` | Add `generateStaticParams()`, or use a query string (`/post?id=1`) |
