@@ -71,6 +71,7 @@ npm run dev --desktop
 |---|---|
 | `--dry-run` | Prints every step and warning, changes nothing |
 | `--force` | Runs even if the app has uncommitted changes or isn't in git |
+| `--revert` | Undoes a conversion: `npx next-to-nextron --revert ./my-app` (see [below](#undoing-the-conversion)) |
 | `--new` | Creates the app first with `create-next-app`, then converts it: `npx next-to-nextron --new my-app` |
 | `--ignore-server` | Converts even if the app uses server-only features (see [below](#fixing-static-export-warnings)) |
 | `--skip-install` | Doesn't run `npm install` (or pnpm / yarn / bun) at the end |
@@ -146,7 +147,7 @@ If your config turns on `cacheComponents` or `partialPrefetching` (new `create-n
 
 ## Desktop download popup
 
-Your **website** can offer the desktop app. The converter adds a `DesktopDownload` component, inserts it into your root layout, and adds `renderer/.env.example`. To turn it on, set these in `renderer/.env.local` or on your web host:
+Your **website** can offer the desktop app. The converter adds a `DesktopDownload` component, inserts it into your root layout, and lists its settings in `.env.example`. To turn it on, set these in `.env` (project root) or on your web host:
 
 ```bash
 NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
@@ -172,7 +173,18 @@ Full guide: [Desktop download popup](https://aamshaegar.github.io/NextronJS-app-
 | `npm run start` | Production static build served in the browser |
 | `npm run build` | Production build plus installers in `dist/` |
 
-DevTools open automatically only in dev. Put `DEVTOOLS=false` in a `.env` file at the project root to keep them closed (see `.env.example`). They are disabled in the installed app unless `DEVTOOLS=true`.
+### Settings (`.env`)
+
+All settings are in one `.env` file at the project root. The converter adds `.env.example` with all of them:
+
+| Variable | What it does |
+|---|---|
+| `DEVTOOLS` | Unset: DevTools open in dev, disabled in the installed app. `false`: closed in dev. `true`: also allowed in production |
+| `SPLASH` | `false`: no splash screen, the main window opens as soon as it has loaded |
+| `NEXT_PUBLIC_DESKTOP_DOWNLOAD` | `true`: show the download popup on the website |
+| `NEXT_PUBLIC_DESKTOP_RELEASES` | Your GitHub Releases URL, for the popup |
+
+`DEVTOOLS` and `SPLASH` are written into the app when it is built (`nextron.config.mjs`), so they also apply to the installed app. Restart `npm run dev --desktop`, or rebuild, after changing them. Your own `.env` files keep working in `renderer/`, and `renderer/next.config` also reads the root `.env`.
 
 `PORT=4000 npm run dev` changes the port, and `BROWSER=none npm run dev` doesn't open the browser.
 
@@ -252,7 +264,7 @@ The main process is plain Node.js, so it can read files, use databases, call API
 | What | Where |
 |---|---|
 | Window size, startup steps, IPC handlers | `main/main.js` |
-| DevTools on/off | `DEVTOOLS` in `.env` (root) |
+| DevTools on/off, splash on/off | `DEVTOOLS`, `SPLASH` in `.env` (root) |
 | Splash screen look and text | `renderer/public/splash.html` |
 | Splash progress steps | `splash.progress(…)` calls in `main/main.js` |
 | App menu | `main/helpers/menu.js` |
@@ -282,14 +294,20 @@ GH_TOKEN=<token> npx nextron build --publish always
 
 ## Undoing the conversion
 
-Because you committed first:
-
 ```bash
-git reset --hard && git clean -fd
-npm install
+npx next-to-nextron --revert ./my-app --dry-run   # see what will happen
+npx next-to-nextron --revert ./my-app
 ```
 
----
+The converter records what it did in `.next-to-nextron.json` (commit it). `--revert` uses it to:
+
+- move everything in `renderer/` back to the root, **including files you added after converting**
+- rename `next.config.original.*` back, and remove `<DesktopDownload />` from your layout
+- delete what the converter added: `main/`, the splash, the popup, `electron-builder.yml`, icons, `nextron.config.mjs`, `.env.example`, build output (`app/`, `dist/`)
+- restore `package.json` (scripts, fields, dependencies back in `dependencies`) and `.gitignore`, **keeping packages you added since**
+- run the install again
+
+Like the conversion, it needs a clean git working tree (or `--force`). Apps converted before version 0.1.5 have no record: go back to the commit before the conversion with git instead.
 
 ## Troubleshooting
 
@@ -301,6 +319,7 @@ npm install
 | Build error about `output: 'export'` | Check the warnings list above; one of those features is used |
 | Blank window in dev | Wait for `next dev` to finish compiling, then reload (Ctrl+R) |
 | pnpm: Electron doesn't start | Run `pnpm approve-builds` and add `node-linker=hoisted` to `.npmrc` |
+| `--revert`: "exist both in renderer/ and at the root" | Move or delete one of the two copies, then run it again |
 | Popup doesn't show | Check both env variables are set **at build time**, you're not in the desktop app, and clear `desktop-download-dismissed` from localStorage |
 | Images don't load | Use paths from `public/` (`/logo.png`); the image optimizer is off in Electron |
 

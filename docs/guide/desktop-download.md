@@ -10,7 +10,7 @@ The **website** version of your app can offer the desktop app with a small "Get 
 
 ## Turn it on
 
-Copy `renderer/.env.example` to `renderer/.env.local`, or set the variables on your web host:
+Copy `.env.example` (project root) to `.env` and uncomment these, or set them on your web host:
 
 ```bash
 NEXT_PUBLIC_DESKTOP_DOWNLOAD=true

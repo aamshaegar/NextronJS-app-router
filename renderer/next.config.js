@@ -1,3 +1,9 @@
+// Also read the .env at the project root (see .env.example), so one file configures
+// both the desktop app and the pages. Variables already set are never overwritten.
+try {
+  process.loadEnvFile(new URL('../.env', import.meta.url))
+} catch {}
+
 /** @type {import('next').NextConfig} */
 export default {
   // Electron loads static files -> must be a static export (required by nextron).

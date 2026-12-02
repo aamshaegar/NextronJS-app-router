@@ -58,10 +58,10 @@ Never commit certificates or passwords. In CI, store them as secrets. Without th
 | `false` | not opened automatically (F12 still works) | disabled |
 | `true` | open automatically | allowed and opened, to debug a build |
 
-In dev, `main/main.js` reads it from a `.env` file at the project root (copy `.env.example`):
+Set it in a `.env` file at the project root (copy `.env.example`):
 
 ```bash
 DEVTOOLS=false
 ```
 
-For a production build, set it as a real environment variable: `DEVTOOLS=true npm run start --desktop`.
+It is written into the main process **when it is built** (see `nextron.config.js`), so it also applies to the installed app. Restart `npm run dev --desktop`, or rebuild, after changing it. A real environment variable works too: `DEVTOOLS=true npm run start --desktop`.

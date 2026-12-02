@@ -34,6 +34,16 @@ const SKIP_INSTALL = flags.has('--skip-install')
 const NEW = flags.has('--new')
 const IGNORE_SERVER = flags.has('--ignore-server')
 
+if (flags.has('--revert')) {
+  if (!target) {
+    console.error('Usage: npx next-to-nextron --revert <path-to-app> [--dry-run] [--force] [--skip-install]')
+    process.exit(1)
+  }
+  const { revert } = await import('./revert.mjs')
+  revert(path.resolve(target), { dry: DRY, force: FORCE, skipInstall: SKIP_INSTALL })
+  process.exit(0)
+}
+
 const log = (m) => console.log(`\x1b[36m[convert]\x1b[0m ${m}`)
 const warn = (m) => console.log(`\x1b[33m[convert] warning:\x1b[0m ${m}`)
 const fail = (m) => {
@@ -50,7 +60,9 @@ if (!target || flags.has('--help')) {
   --ignore-server convert even if the app uses server-only features (API routes,
                   proxy/middleware, Server Actions, auth…); you fix them afterwards
   --new           create the app first with create-next-app (App Router, TypeScript,
-                  Tailwind, ESLint), then convert it:  npx next-to-nextron --new my-app`)
+                  Tailwind, ESLint), then convert it:  npx next-to-nextron --new my-app
+  --revert        undo a conversion: back to the plain Next.js app
+                  npx next-to-nextron --revert <path-to-app>`)
   process.exit(target ? 0 : 1)
 }
 
@@ -101,16 +113,23 @@ if (!exists(R('.git')) && !FORCE && !DRY) {
 // ---------------------------------------------------------------- helpers
 const actions = []
 const plan = (desc, fn) => actions.push({ desc, fn })
-const write = (rel, content) =>
+// Everything the conversion does is recorded in MANIFEST, so --revert can undo it.
+const MANIFEST = '.next-to-nextron.json'
+const manifest = { version: 1, moved: [], config: null, created: [], layout: null, gitignore: [], packageJson: null }
+const write = (rel, content) => {
+  manifest.created.push(rel)
   plan(`write ${rel}`, () => {
     fs.mkdirSync(path.dirname(R(rel)), { recursive: true })
     fs.writeFileSync(R(rel), content)
   })
-const copy = (fromRel, toRel = fromRel) =>
+}
+const copy = (fromRel, toRel = fromRel) => {
+  manifest.created.push(toRel)
   plan(`copy ${toRel} (from template)`, () => {
     fs.mkdirSync(path.dirname(R(toRel)), { recursive: true })
     fs.cpSync(path.join(TEMPLATE, fromRel), R(toRel), { recursive: true })
   })
+}
 
 // ---------------------------------------------------------------- 1. move the Next app into renderer/
 // Everything stays at the root except what belongs to the Next.js project.
@@ -127,6 +146,7 @@ const keepByPattern = (name) =>
 
 const toMove = fs.readdirSync(ROOT).filter((n) => !KEEP_AT_ROOT.has(n) && !keepByPattern(n))
 plan(`create renderer/`, () => fs.mkdirSync(R('renderer')))
+manifest.moved = toMove
 for (const name of toMove) plan(`move ${name} → renderer/${name}`, () => fs.renameSync(R(name), R('renderer', name)))
 
 // ---------------------------------------------------------------- 2. next.config wrapper
@@ -136,6 +156,13 @@ const isTsConfig = userConfig && /\.m?ts$/.test(userConfig)
 const wrapperName = isTsConfig ? 'next.config.ts' : 'next.config.mjs'
 const renamedConfig = userConfig && userConfig.replace('next.config.', 'next.config.original.')
 
+// Next reads .env files from renderer/; this also reads the one at the project root
+// (cwd: every script runs from there), so one .env configures everything.
+const loadRootEnv = `// Also read the .env at the project root (see .env.example). Set variables are kept.
+try {
+  process.loadEnvFile('.env')
+} catch {}
+`
 const electronOptions = `  // Electron loads static files, so Next must do a static export (required by nextron).
   output: 'export',
   // nextron expects the production build in <project>/app.
@@ -143,13 +170,15 @@ const electronOptions = `  // Electron loads static files, so Next must do a sta
   trailingSlash: true,`
 
 if (userConfig) {
+  manifest.config = { original: userConfig, renamed: renamedConfig }
   plan(`rename renderer/${userConfig} → renderer/${renamedConfig}`, () =>
     fs.renameSync(R('renderer', userConfig), R('renderer', renamedConfig)),
   )
   const importPath = `./${renamedConfig.replace(/\.m?ts$/, '')}`
   write(
     `renderer/${wrapperName}`,
-    `// Added by the nextron converter. Your own settings are in ${renamedConfig}:
+    `${loadRootEnv}
+// Added by the nextron converter. Your own settings are in ${renamedConfig}:
 // edit them there. This file adds the options Electron needs on top.
 import userConfig from '${isTsConfig ? importPath : `./${renamedConfig}`}'
 
@@ -173,7 +202,8 @@ ${electronOptions}
 } else {
   write(
     'renderer/next.config.mjs',
-    `/** @type {import('next').NextConfig} */
+    `${loadRootEnv}
+/** @type {import('next').NextConfig} */
 export default {
 ${electronOptions}
   images: { unoptimized: true }, // no image server inside Electron
@@ -245,7 +275,23 @@ win:
 `,
 )
 copy('scripts/run.mjs', 'scripts/electron-run.mjs')
-copy('.env.example') // main-process settings (DEVTOOLS…); the user's own moved to renderer/
+// Bakes DEVTOOLS / SPLASH from .env into the main process (works for CommonJS and ESM packages as .mjs).
+if (['nextron.config.js', 'nextron.config.mjs', 'nextron.config.ts', 'nextron.config.mts'].some((n) => exists(R(n)))) {
+  warn('A nextron.config already exists: add the DEVTOOLS/SPLASH webpack setting from the template by hand.')
+} else {
+  write('nextron.config.mjs', fs.readFileSync(path.join(TEMPLATE, 'nextron.config.js'), 'utf8'))
+}
+
+// All the env settings this tool adds, in one root file. The user's own .env.example
+// (if any) moved to renderer/ with the app, where Next keeps reading it.
+write(
+  '.env.example',
+  fs.readFileSync(path.join(TEMPLATE, '.env.example'), 'utf8')
+    .replace('renderer/next.config.js', `renderer/${userConfig ? wrapperName : 'next.config.mjs'}`)
+    .replace('renderer/components/desktop-download.jsx', 'the DesktopDownload component')
+    .replace('nextron.config.js', 'nextron.config.mjs')
+    .replace(/https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases/, 'https://github.com/<owner>/<repo>/releases'),
+)
 
 // TypeScript: declare window.ipc
 if (exists(R('tsconfig.json'))) {
@@ -278,7 +324,6 @@ if (exists(R(compFile.replace(/^renderer\//, '')))) {
     compFile,
     fs.readFileSync(path.join(TEMPLATE, 'renderer/components/desktop-download.jsx'), 'utf8')
       .replace("const FILE_PREFIX = 'nextjs-app-router-electron'", `const FILE_PREFIX = ${JSON.stringify(filePrefix)}`)
-      .replace(/renderer\/\.env\.local/g, 'renderer/.env.local'),
   )
   // Insert <DesktopDownload /> into the root layout, or explain how to.
   const layoutDir = ['src/app', 'app'].find((d) => exists(R(d)))
@@ -292,6 +337,7 @@ if (exists(R(compFile.replace(/^renderer\//, '')))) {
     const src = fs.readFileSync(R(layoutRel), 'utf8')
     const imp = `import { DesktopDownload } from '${importFrom(layoutDir)}'`
     if (src.split('</body>').length === 2) {
+      manifest.layout = { file: `renderer/${layoutRel}`, import: imp }
       plan(`add <DesktopDownload /> to renderer/${layoutRel}`, () => {
         const lines = src.split('\n')
         let last = -1
@@ -308,14 +354,6 @@ if (exists(R(compFile.replace(/^renderer\//, '')))) {
       })
     } else popupManual.push(`renderer/${layoutRel}`, imp)
   } else popupManual.push('your root layout', `import { DesktopDownload } from '<path to>/components/desktop-download'`)
-  const hadEnvExample = exists(R('.env.example')) // the user's own: moved to renderer/, so append
-  plan(`${hadEnvExample ? 'append to' : 'write'} renderer/.env.example`, () => fs.appendFileSync(R('renderer', '.env.example'),
-    `${hadEnvExample ? '\n' : ''}# Copy to renderer/.env.local (or set on your web host) to show the
-# "Get the desktop app" popup on the WEBSITE build. Hidden inside the desktop app.
-NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
-# Where electron-builder publishes the installers (the publish block in electron-builder.yml).
-NEXT_PUBLIC_DESKTOP_RELEASES=https://github.com/<owner>/<repo>/releases
-`))
 }
 
 // .gitignore
@@ -325,6 +363,8 @@ plan('update .gitignore', () => {
   const current = exists(file) ? fs.readFileSync(file, 'utf8') : ''
   const missing = ignoreLines.filter((l) => !current.split(/\r?\n/).includes(l))
   if (missing.length) fs.writeFileSync(file, `${current.trimEnd()}\n\n# Electron (nextron)\n${missing.join('\n')}\n`)
+  manifest.gitignore = missing
+  manifest.gitignoreCreated = !current
 })
 
 // ---------------------------------------------------------------- 5. package.json
@@ -332,6 +372,7 @@ const tpl = JSON.parse(fs.readFileSync(path.join(TEMPLATE, 'package.json'), 'utf
 const tv = (name) => tpl.dependencies?.[name] || tpl.devDependencies?.[name]
 plan('update package.json', () => {
   const p = JSON.parse(fs.readFileSync(R('package.json'), 'utf8'))
+  manifest.packageJson = structuredClone(p)
   p.main = 'app/main.js'
   if (p.name) p.desktopName = `${p.name}.desktop`
   p.productName ??= productName
@@ -370,6 +411,10 @@ plan('update package.json', () => {
   p.devDependencies = sortKeys(p.devDependencies)
   fs.writeFileSync(R('package.json'), `${JSON.stringify(p, null, 2)}\n`)
 })
+
+plan(`write ${MANIFEST} (lets --revert undo this; commit it)`, () =>
+  fs.writeFileSync(R(MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`),
+)
 
 // ---------------------------------------------------------------- static export check, BEFORE changing anything
 // nextron loads a static export: plain HTML files, no Next.js server. An app that needs a
@@ -424,7 +469,8 @@ log(`Done. In ${ROOT}:
     ${npmRun} dev               the web app in your browser
     ${npmRun} build             installers in dist/
   Main process: main/main.js · Splash: renderer/public/splash.html · Icons: resources/
-  Download popup on the website: see renderer/.env.example`)
+  Settings (DevTools, splash, download popup): see .env.example
+  Undo everything: npx next-to-nextron --revert ${path.relative(process.cwd(), ROOT) || '.'}`)
 
 // ---------------------------------------------------------------- utils
 function titleCase(s) {

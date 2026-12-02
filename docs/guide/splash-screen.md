@@ -24,6 +24,7 @@ app ready
 | Want to… | Change |
 |---|---|
 | Change the minimum display time | `SPLASH_MIN_MS` in `main/main.js` |
+| Turn the splash off | `SPLASH=false` in `.env` (see below) |
 | Run real startup tasks | Replace the `await wait(400)` placeholder in `main/main.js` with your work, calling `splash.progress(n, 'label')` between steps |
 | Change the size | `width` / `height` in `main/helpers/splash.js` |
 | Change the look | `splash.module.css` and `splash/page.jsx` |
@@ -41,3 +42,7 @@ await mainWindow.loadURL(routeURL('/'))
 ```
 
 > On some Linux window managers, transparency needs a compositor. Without one, the rounded corners show a solid background, and everything else still works.
+
+### Turn it off
+
+Put `SPLASH=false` in the `.env` file at the project root (copy `.env.example`). The main window then opens as soon as it has loaded, without a splash or minimum wait. Like `DEVTOOLS`, it is written into the main process when it is built (`nextron.config.js`), so it also applies to the installed app. Restart `npm run dev --desktop`, or rebuild, after changing it.

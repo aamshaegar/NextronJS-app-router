@@ -82,7 +82,12 @@ Requirements: Node.js 20 or later.
 - `PORT=4000 npm run dev` changes the port. `BROWSER=none npm run dev` doesn't open the browser.
 - In the browser, `window.ipc` doesn't exist, so Electron-only features (such as the IPC button) do nothing there. Check `if (window.ipc)` before using it.
 - `http://localhost:3000/` is the same home page the desktop app opens, and `/splash` shows the splash screen.
-- **DevTools** open automatically only in dev. Put `DEVTOOLS=false` in a `.env` file at the project root to keep them closed. They are disabled in production unless `DEVTOOLS=true`.
+- **Settings** live in one `.env` file at the project root (copy [`.env.example`](.env.example)):
+  - `DEVTOOLS`: DevTools open automatically only in dev, and are disabled in the installed app. `false` keeps them closed in dev, `true` allows them in production.
+  - `SPLASH=false`: no splash screen, the main window opens as soon as it has loaded.
+  - `NEXT_PUBLIC_DESKTOP_DOWNLOAD` / `NEXT_PUBLIC_DESKTOP_RELEASES`: the website's [download popup](https://aamshaegar.github.io/NextronJS-app-router/guide/desktop-download).
+
+  `DEVTOOLS` and `SPLASH` are written into the app when it is built ([`nextron.config.js`](nextron.config.js)), so they apply to the installed app too.
 - The VS Code debug task (`.vscode/tasks.json`) runs `npm run dev --desktop` and attaches to the main process on port 9292 and the renderer on port 5858.
 
 ---

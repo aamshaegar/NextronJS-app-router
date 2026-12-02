@@ -17,17 +17,19 @@ if (isProd) {
   serve({ directory: 'app' })
 } else {
   app.setPath('userData', `${app.getPath('userData')} (development)`)
-  // Dev only: read settings such as DEVTOOLS from the .env file at the project root.
-  try {
-    process.loadEnvFile()
-  } catch {}
 }
+
+// DEVTOOLS and SPLASH come from .env at the project root and are written into this
+// file when it is built (see nextron.config.js), so they apply to the installed app too.
 
 // DevTools (the F12 panel). DEVTOOLS unset: open in dev, disabled in production.
 // DEVTOOLS=false: don't open them automatically. DEVTOOLS=true: also allow them in production.
 const DEVTOOLS = process.env.DEVTOOLS
 const devToolsAllowed = !isProd || DEVTOOLS === 'true'
 const devToolsOpen = DEVTOOLS ? DEVTOOLS === 'true' : !isProd
+
+// Splash screen. SPLASH=false: no splash, the main window opens as soon as it has loaded.
+const splashEnabled = process.env.SPLASH !== 'false'
 
 let mainWindow = null
 const getMainWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
@@ -53,7 +55,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const startedAt = Date.now()
 
   // 1. Splash first - it is tiny and appears almost instantly.
-  const splash = createSplash({ devTools: devToolsAllowed })
+  //    With SPLASH=false a stand-in does nothing, so the steps below stay the same.
+  const splash = splashEnabled ? createSplash({ devTools: devToolsAllowed }) : { window: null, progress: () => {} }
   splash.progress(10, 'Starting…')
 
   // 2. Main window is created hidden and loads in the background.
@@ -73,10 +76,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
   // 3. Respect the minimum splash time, then swap windows.
   const elapsed = Date.now() - startedAt
-  if (elapsed < SPLASH_MIN_MS) await wait(SPLASH_MIN_MS - elapsed)
+  if (splashEnabled && elapsed < SPLASH_MIN_MS) await wait(SPLASH_MIN_MS - elapsed)
 
   mainWindow.show()
-  if (!splash.window.isDestroyed()) splash.window.close()
+  if (splash.window && !splash.window.isDestroyed()) splash.window.close()
   if (devToolsOpen) mainWindow.webContents.openDevTools()
 
   initUpdater(getMainWindow)

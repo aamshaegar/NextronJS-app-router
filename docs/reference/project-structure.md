@@ -38,6 +38,8 @@
 ├── docs/                       # this VitePress documentation site
 ├── resources/                  # app icons for electron-builder
 ├── electron-builder.yml        # packaging config (name, id, icons, targets)
+├── nextron.config.js           # writes DEVTOOLS / SPLASH from .env into the main process at build time
+├── .env.example                # every setting (copy to .env)
 ├── app/                        # ⚠ build output (generated, git-ignored)
 └── dist/                       # ⚠ installers (generated, git-ignored)
 ```

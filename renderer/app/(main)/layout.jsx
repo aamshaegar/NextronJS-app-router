@@ -31,7 +31,7 @@ export default function MainLayout({ children }) {
             <main className={s.content}>{children}</main>
           </ViewTransition>
         </div>
-        {/* "Get the desktop app" popup, website only: see renderer/.env.example */}
+        {/* "Get the desktop app" popup, website only: see .env.example */}
         <DesktopDownload />
       </body>
     </html>

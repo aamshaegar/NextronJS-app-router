@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore } from 'react'
 /**
  * "Get the desktop app" popup for the WEBSITE version of the app.
  *
- * Off unless these are set at build time (e.g. in renderer/.env.local or on your host):
+ * Off unless these are set at build time (in .env at the project root, see .env.example, or on your host):
  *   NEXT_PUBLIC_DESKTOP_DOWNLOAD=true
  *   NEXT_PUBLIC_DESKTOP_RELEASES=https://github.com/<owner>/<repo>/releases
  *
